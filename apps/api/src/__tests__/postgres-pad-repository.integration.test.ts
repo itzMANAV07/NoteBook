@@ -164,7 +164,8 @@ describe('PostgresPadRepository (real PostgreSQL integration)', () => {
     await repo.savePad('my_app', '', 'root', 0);
     await repo.savePad('my_app/todo', 'my_app', 'todo', 0);
     await repo.savePad('my_app/todo/item1', 'my_app/todo', 'item1', 0);
-    await repo.savePad('myXapp/other', 'myXapp', 'other', 0);
+    await repo.savePad('myxapp/other', 'myxapp', 'other', 0);
+    await repo.savePad('my_app_sibling/other', 'my_app_sibling', 'sibling decoy', 0);
 
     expect(await repo.listSubpages('my_app')).toEqual(['my_app/todo']);
     expect(await repo.listSubtree('my_app')).toEqual([

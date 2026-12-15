@@ -2,8 +2,31 @@ import {
   ApiErrorResponseSchema,
   PadReadResultSchema,
   PadSaveResultSchema,
+  SubpagesResultSchema,
   type PadReadResult,
 } from '@notebook/shared';
+
+export type SubpageLoader = (path: string, signal?: AbortSignal) => Promise<readonly string[]>;
+
+export async function fetchSubpages(
+  path: string,
+  signal?: AbortSignal,
+): Promise<readonly string[]> {
+  const init: RequestInit =
+    signal !== undefined
+      ? { method: 'GET', headers: { accept: 'application/json' }, signal }
+      : { method: 'GET', headers: { accept: 'application/json' } };
+  const response = await fetch(`/api/subpages/${path}`, init);
+  if (!response.ok) {
+    throw new Error('Failed to load subpages.');
+  }
+  const json: unknown = await response.json().catch(() => null);
+  const parsed = SubpagesResultSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new Error('Unexpected response from subpages endpoint.');
+  }
+  return parsed.data.subpages;
+}
 
 export class TransportTransientError extends Error {
   constructor(message: string) {

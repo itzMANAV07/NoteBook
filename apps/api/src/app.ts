@@ -9,6 +9,8 @@ import Fastify, {
 import type { PadRepository } from '@notebook/shared';
 import { registerHealthRoutes } from './routes/health-routes.js';
 import { registerPadRoutes } from './routes/pad-routes.js';
+import { registerExportRoutes } from './routes/export-routes.js';
+import { ExportService } from './services/export-service.js';
 import { PadService } from './services/pad-service.js';
 
 export interface BuildAppOptions {
@@ -74,8 +76,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   const padService = new PadService(options.padRepo);
+  const exportService = new ExportService(options.padRepo);
   registerHealthRoutes(app);
   registerPadRoutes(app, padService);
+  registerExportRoutes(app, exportService);
 
   const webDistDir = options.webDistDir;
   const hasWebDist =

@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FetchPadSyncTransport, TransportTransientError } from '../sync/transport.js';
+import {
+  FetchPadSyncTransport,
+  TransportTransientError,
+  fetchSubpages,
+} from '../sync/transport.js';
 
 describe('FetchPadSyncTransport', () => {
   const originalFetch = globalThis.fetch;
@@ -146,6 +150,33 @@ describe('FetchPadSyncTransport', () => {
     });
     await expect(transport.savePad('a', 'text', 1)).rejects.toThrow(
       'Unexpected save response payload.',
+    );
+  });
+
+  it('fetches and validates direct subpages via fetchSubpages', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ subpages: ['team/a', 'team/b_1'] }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(new Response('oops', { status: 500 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ subpages: ['BAD PATH!'] }), { status: 200 }),
+      );
+
+    globalThis.fetch = fetchMock;
+    const controller = new AbortController();
+
+    expect(await fetchSubpages('team', controller.signal)).toEqual(['team/a', 'team/b_1']);
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/subpages/team', {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      signal: controller.signal,
+    });
+
+    await expect(fetchSubpages('team')).rejects.toThrow('Failed to load subpages.');
+    await expect(fetchSubpages('team')).rejects.toThrow(
+      'Unexpected response from subpages endpoint.',
     );
   });
 });

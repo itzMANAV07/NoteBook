@@ -13,7 +13,7 @@ import { SaveStatusBadge } from './components/SaveStatusBadge.js';
 import { StatusBanner } from './components/StatusBanner.js';
 import { SubpagesSidebar } from './components/SubpagesSidebar.js';
 import { PollingSync } from './sync/polling-sync.js';
-import { FetchPadSyncTransport } from './sync/transport.js';
+import { FetchPadSyncTransport, type SubpageLoader } from './sync/transport.js';
 
 type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -41,9 +41,10 @@ function getThemeLabel(mode: ThemeMode): string {
 
 export interface AppProps {
   readonly syncStrategy?: SyncStrategy;
+  readonly loadSubpages?: SubpageLoader;
 }
 
-export function App({ syncStrategy: injectedSync }: AppProps = {}) {
+export function App({ syncStrategy: injectedSync, loadSubpages }: AppProps = {}) {
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const [themeMode, setThemeMode] = useState<ThemeMode>('system');
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => window.innerWidth >= 768);
@@ -221,6 +222,7 @@ export function App({ syncStrategy: injectedSync }: AppProps = {}) {
             currentPath={route.pad.path}
             isOpen={isSidebarOpen}
             onNavigate={navigateTo}
+            {...(loadSubpages !== undefined ? { loadSubpages } : {})}
           />
         ) : null}
       </div>

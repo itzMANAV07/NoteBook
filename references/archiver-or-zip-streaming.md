@@ -1,13 +1,13 @@
-Source URL(s): https://www.archiverjs.com/docs/archiver/ , https://www.npmjs.com/package/archiver
+Source URL(s): https://www.archiverjs.com/docs/archiver/ , https://github.com/archiverjs/node-archiver , https://www.npmjs.com/package/archiver
 Retrieval date: 2026-12-15
-Library / Spec version: `archiver` (`v6.x` / `v7.x`)
+Library / Spec version: `archiver` (`8.0.0`, Node `>=18`; `@types/archiver` `8.0.0`)
 Verified: yes
 
 # Streaming ZIP Archives (`archiver`) Reference
 
 ## 1. Streaming Pattern for `/export/{path}.zip`
 
-- Use `archiver('zip', { zlib: { level: 6 } })` and pipe directly into Fastify's `reply.raw` (or `reply.send(archive)`) so large pad subtrees stream without buffering the whole archive in memory.
+- Note on `archiver@8.0.0` ESM: verify the installed `node_modules/archiver` export surface & `@types/archiver` (`archiver(...)` factory vs `new ZipArchive(...)`) directly after package installation before writing `ExportService`. Set `{ zlib: { level: 6 } }` and stream into Fastify via `reply.send(archive)` (keeping `onSend` security hooks, backpressure, and `app.inject()` working cleanly).
 - Attach `archive.on('error', ...)` and `archive.on('warning', ...)` handlers before appending entries; call `await archive.finalize()` after all rows are appended.
 - Set response headers:
   - `Content-Type: application/zip`

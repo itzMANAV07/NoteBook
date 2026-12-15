@@ -8,6 +8,7 @@ import {
   PadReadResultSchema,
   PadSaveResultSchema,
   SavePadBodySchema,
+  SubpagesResultSchema,
 } from '../index.js';
 
 describe('NormalizedPathSchema', () => {
@@ -100,5 +101,11 @@ describe('API response schemas', () => {
       }).success,
     ).toBe(true);
     expect(HealthResponseSchema.safeParse({ ok: true }).success).toBe(true);
+    expect(SubpagesResultSchema.safeParse({ subpages: ['project/a', 'project/b_1'] }).success).toBe(
+      true,
+    );
+    expect(SubpagesResultSchema.safeParse({ subpages: [] }).success).toBe(true);
+    expect(SubpagesResultSchema.safeParse({ subpages: ['api/bad'] }).success).toBe(false);
+    expect(SubpagesResultSchema.safeParse({ subpages: [], extra: 1 }).success).toBe(false);
   });
 });

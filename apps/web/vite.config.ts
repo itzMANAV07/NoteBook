@@ -14,6 +14,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': 'http://127.0.0.1:3000',
+      '/raw': 'http://127.0.0.1:3000',
+      '/export': 'http://127.0.0.1:3000',
     },
   },
   test: {

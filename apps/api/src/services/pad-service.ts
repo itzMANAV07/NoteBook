@@ -8,6 +8,7 @@ import {
   type PadRepository,
   type PadSaveResult,
   type Result,
+  type SubpagesResult,
 } from '@notebook/shared';
 
 export interface PadServiceError {
@@ -38,6 +39,20 @@ export class PadService {
 
     const result = await this.repo.getPad(normalized.value.path, lastUpdate);
     return ok(result);
+  }
+
+  async listSubpages(rawParentPath: string): Promise<Result<SubpagesResult, PadServiceError>> {
+    const normalized = normalizePath(rawParentPath);
+    if (!normalized.ok) {
+      return err({
+        statusCode: 400,
+        code: normalized.error.code,
+        message: normalized.error.message,
+      });
+    }
+
+    const subpages = await this.repo.listSubpages(normalized.value.path);
+    return ok({ subpages: [...subpages] });
   }
 
   async savePad(

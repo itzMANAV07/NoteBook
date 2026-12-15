@@ -83,7 +83,12 @@ export const HealthResponseSchema = z.strictObject({
   ok: z.literal(true),
 });
 
+export const SubpagesResultSchema = z.strictObject({
+  subpages: z.array(NormalizedPathSchema),
+});
+
 export type GetPadQuery = z.infer<typeof GetPadQuerySchema>;
 export type SavePadBody = z.infer<typeof SavePadBodySchema>;
 export type ApiErrorResponse = z.infer<typeof ApiErrorResponseSchema>;
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+export type SubpagesResult = z.infer<typeof SubpagesResultSchema>;

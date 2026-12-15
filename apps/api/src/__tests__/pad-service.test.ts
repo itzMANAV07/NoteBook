@@ -92,4 +92,29 @@ describe('PadService', () => {
     }
     expect(savePadSpy).not.toHaveBeenCalled();
   });
+
+  it('normalizes parent path when listing direct subpages and blocks empty/reserved roots', async () => {
+    const listSubpagesSpy = vi.fn<PadRepository['listSubpages']>(() =>
+      Promise.resolve(['team_1/alpha', 'team_1/beta']),
+    );
+    const { repo } = createMockRepo({ listSubpages: listSubpagesSpy });
+    const service = new PadService(repo);
+
+    const rootErr = await service.listSubpages('');
+    expect(rootErr.ok).toBe(false);
+    if (!rootErr.ok) {
+      expect(rootErr.error.statusCode).toBe(400);
+    }
+
+    const reservedErr = await service.listSubpages('raw/something');
+    expect(reservedErr.ok).toBe(false);
+    expect(listSubpagesSpy).not.toHaveBeenCalled();
+
+    const okRes = await service.listSubpages('/Team_1//');
+    expect(okRes.ok).toBe(true);
+    if (okRes.ok) {
+      expect(okRes.value).toEqual({ subpages: ['team_1/alpha', 'team_1/beta'] });
+    }
+    expect(listSubpagesSpy).toHaveBeenCalledWith('team_1');
+  });
 });

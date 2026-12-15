@@ -21,9 +21,15 @@ export type PadSaveResult =
       readonly lastUpdate: number;
     };
 
+export interface PadSubtreeEntry {
+  readonly path: string;
+  readonly body: string;
+}
+
 export interface PadReader {
   getPad(path: string, lastUpdate?: number): Promise<PadReadResult>;
   listSubpages(parentPath: string): Promise<readonly string[]>;
+  listSubtree(pathPrefix: string): Promise<readonly PadSubtreeEntry[]>;
 }
 
 export interface PadWriter {
@@ -35,11 +41,7 @@ export interface PadWriter {
   ): Promise<PadSaveResult>;
 }
 
-export interface PadRepository extends PadReader, PadWriter {
-  listSubtree(
-    pathPrefix: string,
-  ): Promise<readonly { readonly path: string; readonly body: string }[]>;
-}
+export type PadRepository = PadReader & PadWriter;
 
 export interface Clock {
   nowMs(): number;

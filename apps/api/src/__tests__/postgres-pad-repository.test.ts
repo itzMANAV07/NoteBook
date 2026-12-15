@@ -222,6 +222,21 @@ describe('PostgresPadRepository unit behavior', () => {
     const subpageRepo = new PostgresPadRepository(subpagePool, createFakeClock());
     expect(await subpageRepo.listSubpages('team')).toEqual(['team/a', 'team/b']);
 
+    const { pool: subtreePool, calls: subtreeCalls } = createFakePool(() => ({
+      rows: [
+        { path: 'my_app', body: 'root' },
+        { path: 'my_app/sub_1', body: 'child' },
+      ],
+      rowCount: 2,
+    }));
+    const subtreeRepo = new PostgresPadRepository(subtreePool, createFakeClock());
+    expect(await subtreeRepo.listSubtree('my_app')).toEqual([
+      { path: 'my_app', body: 'root' },
+      { path: 'my_app/sub_1', body: 'child' },
+    ]);
+    expect(subtreeCalls.at(0)?.sql).toContain("ESCAPE '\\'");
+    expect(subtreeCalls.at(0)?.values).toEqual(['my_app', 'my\\_app/%']);
+
     const { pool: badTsPool } = createFakePool(() => ({
       rows: [{ path: 'bad', body: 'hi', version: 1, updated_at_ms: '-5' }],
       rowCount: 1,

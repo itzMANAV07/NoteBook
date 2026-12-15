@@ -15,7 +15,8 @@ const alwaysVisible: VisibilitySource = {
 describe('NoteBook M1/M3 Router, Sync & Editor Shell', () => {
   it('renders root landing jumper on /, validates bad inputs, and navigates to normalized pad path', () => {
     window.history.replaceState(null, '', '/');
-    render(<App syncStrategy={new LocalShellSync()} />);
+    const emptySubpages = () => Promise.resolve([] as readonly string[]);
+    render(<App syncStrategy={new LocalShellSync()} loadSubpages={emptySubpages} />);
 
     expect(window.location.pathname).toBe('/');
     expect(screen.getByRole('heading', { name: /notebook/i })).toBeInTheDocument();
@@ -39,7 +40,12 @@ describe('NoteBook M1/M3 Router, Sync & Editor Shell', () => {
 
   it('canonicalizes catch-all routes, handles breadcrumb clicks, and renders text safely', () => {
     window.history.replaceState(null, '', '/My_Team//Backend-Notes///Todo/');
-    render(<App syncStrategy={new LocalShellSync()} />);
+    render(
+      <App
+        syncStrategy={new LocalShellSync()}
+        loadSubpages={() => Promise.resolve([] as readonly string[])}
+      />,
+    );
 
     expect(window.location.pathname).toBe('/my_team/backend-notes/todo');
 
@@ -85,14 +91,22 @@ describe('NoteBook M1/M3 Router, Sync & Editor Shell', () => {
     }
   });
 
-  it('supports skip link, collapsible sidebar, subpage validation, theme cycle, and popstate', () => {
+  it('supports skip link, collapsible sidebar, subpage validation, theme cycle, and popstate', async () => {
     window.history.replaceState(null, '', '/project');
-    render(<App syncStrategy={new LocalShellSync()} />);
+    const stubSubpages = vi
+      .fn<() => Promise<readonly string[]>>()
+      .mockResolvedValue(['project/docs']);
+    render(<App syncStrategy={new LocalShellSync()} loadSubpages={stubSubpages} />);
+
+    expect(await screen.findByRole('link', { name: 'docs' })).toHaveAttribute(
+      'href',
+      '/project/docs',
+    );
 
     const skipLink = screen.getByRole('link', { name: /skip to pad editor/i });
     expect(skipLink).toHaveAttribute('href', '#pad-editor');
 
-    const sidebarToggle = screen.getByRole('button', { name: /subpages/i });
+    const sidebarToggle = screen.getByRole('button', { name: /^subpages$/i });
     expect(sidebarToggle).toHaveAttribute('aria-controls', 'subpages-sidebar');
     const initialExpanded = sidebarToggle.getAttribute('aria-expanded') === 'true';
 
@@ -159,7 +173,9 @@ describe('NoteBook M1/M3 Router, Sync & Editor Shell', () => {
       pollIntervalMs: 60_000,
     });
     window.history.replaceState(null, '', '/sync-ui');
-    render(<App syncStrategy={sync} />);
+    render(
+      <App syncStrategy={sync} loadSubpages={() => Promise.resolve([] as readonly string[])} />,
+    );
 
     const editor = await screen.findByLabelText('Pad editor for sync-ui');
     await vi.waitFor(() => {
@@ -220,7 +236,9 @@ describe('NoteBook M1/M3 Router, Sync & Editor Shell', () => {
         initialBackoffMs: 60_000,
       });
       window.history.replaceState(null, '', '/retry-ui');
-      render(<App syncStrategy={sync} />);
+      render(
+        <App syncStrategy={sync} loadSubpages={() => Promise.resolve([] as readonly string[])} />,
+      );
 
       const editor = await screen.findByLabelText('Pad editor for retry-ui');
       await vi.waitFor(() => {

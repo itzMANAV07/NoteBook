@@ -16,6 +16,7 @@ import {
 import { buildApp } from '../app.js';
 
 interface StoredPad {
+  parentPath: string;
   body: string;
   version: number;
   lastUpdate: number;
@@ -50,7 +51,7 @@ class InMemoryPadRepository implements PadRepository {
 
   savePad(
     path: string,
-    _parentPath: string,
+    parentPath: string,
     body: string,
     baseVersion: number,
   ): Promise<PadSaveResult> {
@@ -81,7 +82,7 @@ class InMemoryPadRepository implements PadRepository {
         });
       }
       const now = this.clock.nowMs();
-      this.pads.set(path, { body, version: 1, lastUpdate: now });
+      this.pads.set(path, { parentPath, body, version: 1, lastUpdate: now });
       return Promise.resolve({ status: 'saved', deleted: false, version: 1, lastUpdate: now });
     }
 
@@ -96,7 +97,7 @@ class InMemoryPadRepository implements PadRepository {
 
     const now = this.clock.nowMs();
     const nextVersion = existing.version + 1;
-    this.pads.set(path, { body, version: nextVersion, lastUpdate: now });
+    this.pads.set(path, { parentPath, body, version: nextVersion, lastUpdate: now });
     return Promise.resolve({
       status: 'saved',
       deleted: false,
@@ -105,12 +106,24 @@ class InMemoryPadRepository implements PadRepository {
     });
   }
 
-  listSubpages(): Promise<readonly string[]> {
-    return Promise.resolve([]);
+  listSubpages(parentPath: string): Promise<readonly string[]> {
+    return Promise.resolve(
+      Array.from(this.pads.entries())
+        .filter(([, row]) => row.parentPath === parentPath)
+        .map(([key]) => key)
+        .sort((a, b) => a.localeCompare(b)),
+    );
   }
 
-  listSubtree(): Promise<readonly { readonly path: string; readonly body: string }[]> {
-    return Promise.resolve([]);
+  listSubtree(
+    pathPrefix: string,
+  ): Promise<readonly { readonly path: string; readonly body: string }[]> {
+    return Promise.resolve(
+      Array.from(this.pads.entries())
+        .filter(([key]) => key === pathPrefix || key.startsWith(`${pathPrefix}/`))
+        .map(([path, row]) => ({ path, body: row.body }))
+        .sort((a, b) => a.path.localeCompare(b.path)),
+    );
   }
 }
 
@@ -350,11 +363,35 @@ describe('Fastify REST routes (M2)', () => {
     expect(spaRes.headers['x-robots-tag']).toBe('noindex, nofollow');
     expect(spaRes.body).toContain('NoteBook');
 
-    for (const reservedUrl of ['/api/missing', '/raw/pad.txt', '/export/pad.zip', '/ws/pad']) {
+    for (const reservedUrl of ['/api/missing', '/raw', '/export', '/ws/pad']) {
       const res = await app.inject({ method: 'GET', url: reservedUrl });
       expect(res.statusCode).toBe(404);
       expect(ApiErrorResponseSchema.parse(res.json()).error.code).toBe('NOT_FOUND');
     }
+
+    await app.close();
+  });
+
+  it('lists direct subpages via GET /api/subpages/* and rejects empty or reserved root queries', async () => {
+    const clock = createFakeClock();
+    const repo = new InMemoryPadRepository(clock);
+    const app = await buildApp({ padRepo: repo });
+
+    await repo.savePad('my_team/docs', 'my_team', 'docs body', 0);
+    await repo.savePad('my_team/sprint_1', 'my_team', 'sprint body', 0);
+    await repo.savePad('myxteam/other', 'myxteam', 'other body', 0);
+
+    const listRes = await app.inject({ method: 'GET', url: '/api/subpages/My_Team/' });
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json()).toEqual({
+      subpages: ['my_team/docs', 'my_team/sprint_1'],
+    });
+
+    const emptyRootRes = await app.inject({ method: 'GET', url: '/api/subpages/' });
+    expect(emptyRootRes.statusCode).toBe(400);
+
+    const reservedRes = await app.inject({ method: 'GET', url: '/api/subpages/api/secret' });
+    expect(reservedRes.statusCode).toBe(400);
 
     await app.close();
   });

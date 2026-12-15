@@ -46,6 +46,23 @@ export function registerPadRoutes(app: FastifyInstance, padService: PadService):
     return reply.status(200).send(result.value);
   });
 
+  app.get('/api/subpages/*', async (request, reply) => {
+    const paramsResult = WildcardParamsSchema.safeParse(request.params);
+    const rawParentPath = paramsResult.success ? paramsResult.data['*'] : '';
+
+    const result = await padService.listSubpages(rawParentPath);
+    if (!result.ok) {
+      return reply.status(result.error.statusCode).send({
+        error: {
+          code: result.error.code,
+          message: result.error.message,
+        },
+      });
+    }
+
+    return reply.status(200).send(result.value);
+  });
+
   app.post('/api/pads/*', { bodyLimit: MAX_JSON_ENVELOPE_BYTES }, async (request, reply) => {
     const paramsResult = WildcardParamsSchema.safeParse(request.params);
     const rawPath = paramsResult.success ? paramsResult.data['*'] : '';

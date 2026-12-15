@@ -130,6 +130,18 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
 - **Alternatives considered**: Hard-requiring Docker for any Playwright E2E run (would block local browser/a11y verification on Windows without Docker).
 - **Consequences**: Identical Fastify HTTP/SPA/REST behavior tested in Playwright both locally and in CI with PostgreSQL.
 
+## ADR-015 Strict raw/export suffix validation, non-colliding `.txt` ZIP entry naming, and private root subpages guard
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: Milestone M4 introduces `GET /api/subpages/*`, `GET /raw/{path}.txt`, and `GET /export/{path}.zip`. Arbitrary URL suffixes (e.g., `/raw/pad.html`), ZIP entry directory-vs-file collisions when both `project` and `project/todo` contain text, Zip-Slip traversal payloads, and root-level pad enumeration would undermine privacy by URL obscurity (`ADR-005`) or security (`OWASP A01`/`A05`).
+- **Decision**:
+  1. `GET /api/subpages/*` normalizes the parent pad path with `normalizePath` (rejecting empty root `""` and reserved paths with `400`), returning direct children `{ subpages: string[] }` ordered lexicographically using the `idx_pads_parent_path` index.
+  2. `GET /raw/*` requires the `.txt` suffix and `GET /export/*` requires the `.zip` suffix before stripping the extension and passing the remaining path through `normalizePath`; malformed/missing extensions return `400`.
+  3. `/export/{path}.zip` strips any ancestor folder before the requested root slug (so `/export/team/backend.zip` yields `backend.txt` and `backend/api.txt`), appends `.txt` to every pad entry so folders never collide with files (since `.` is disallowed in pad names), validates every entry via `toSafeZipEntryName` (`references/zip-slip.md`), caps total exported entries (`10,000`) and uncompressed size (`50 MiB`), and streams via `reply.send(archive)`.
+- **Alternatives considered**: Enumerating root pads on `/api/subpages/`; omitting `.txt` on exported files (which collides when both `a` and `a/b` have content); returning `404` on empty exports instead of empty `.txt` / valid empty `.zip`.
+- **Consequences**: Zero Zip-Slip or file/directory collision edge cases, strict privacy by URL obscurity (`ADR-005`), and consistent lazy-pad semantics across REST, raw `.txt`, and `.zip`.
+
 ---
 
 ## Iteration Log
@@ -176,3 +188,13 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
   3. Testing `/api/forbidden` in E2E returned Fastify JSON 404 rather than React `<InvalidPathView />` because `/api/*` is a reserved server prefix; testing `/bad!path` exercises the actual SPA `<InvalidPathView />`.
   4. Playwright's `webServer` process-tree teardown invokes Windows `taskkill /T /F`, which hangs inside the Windows command sandbox; replacing `webServer` with `e2e/global-setup.ts` (`startE2EServer()` with `app.server.closeAllConnections()` + `app.close()`) shuts Fastify down cleanly on both Windows sandbox and Linux CI.
 - **What changed**: Audited `@playwright/test@1.66.0` and `@axe-core/playwright@4.14.1` in `docs/SKILLS_MCP_AUDIT.md`; recorded `ADR-013` and `ADR-014`; kept initial JS bundle at `97,962 B` gzipped (`<= 122,880 B` G5 cap); added `g3-g4-e2e-and-a11y` CI job with `postgres:17-alpine`; verified 58 unit tests + 6 Playwright E2E/axe tests green.
+
+### 2026-12-15 — M4 Subpages, ZIP, raw
+
+- **What was tried**: Added `SubpagesResultSchema` (`packages/shared`), `PadService.listSubpages`, `GET /api/subpages/*`, `ExportService` (`archiver@8.0.0` `ZipArchive` streaming, `toSafeZipEntryName`, `toSafeDownloadFilename`, entry/byte export limits), `GET /raw/*.txt`, `GET /export/*.zip`, live `SubpagesSidebar` with direct child links + `Refresh` + export links, Vite `/raw`/`/export` dev proxy, and `fflate`-verified ZIP download + `_`-isolation E2E tests.
+- **What failed / surprised**:
+  1. `archiver@8.0.0` drops the legacy default-export factory `archiver('zip', ...)` in favor of named `ZipArchive` (`import { ZipArchive } from 'archiver'`) whose `finalize()` resolves only once the underlying ZIP stream finishes draining; calling `void archive.finalize().catch(...)` and passing `archive` directly to `reply.send(archive)` avoids stream deadlock while keeping Fastify `onSend` hooks intact.
+  2. `pnpm audit --audit-level=high` exits `0`, while `pnpm audit` reports 2 upstream `moderate` advisories inside unused transitive `archiver > readdir-glob > minimatch`.
+  3. Header toggle `Subpages` overlapped regex `/subpages/i` once sidebar added `aria-label="Refresh subpages"`; unit tests use `/^subpages$/i`.
+  4. Clicking a populated child pad link and clearing text before initial `GET` resolves correctly enters `PollingSync`'s non-destructive conflict guard; E2E tests assert initial load before edit/clear.
+- **What changed**: Audited and installed `archiver@8.0.0`, `@types/archiver@8.0.0`, and dev-only `fflate@0.8.3`; recorded `ADR-015`; updated `docs/handoffs/m4-qa-report.md` and `MEMORY.md`; verified 69 unit tests (`ExportService` `94.11%` lines) + 7 Playwright E2E/axe tests + `98,429 B` gzipped JS bundle (`<= 122,880 B`).

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { strFromU8, unzipSync } from 'fflate';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
 
@@ -163,5 +164,97 @@ test.describe('NoteBook M3 Sync, Conflict, Offline & WCAG 2.2 AA', () => {
       () => document.documentElement.scrollWidth > window.innerWidth,
     );
     expect(hasOverflow).toBe(false);
+  });
+
+  test('lists direct subpages from parent_path, isolates underscores, serves raw .txt, streams valid .zip, and passes WCAG 2.2 AA', async ({
+    page,
+    request,
+  }) => {
+    // Create subtree containing underscores plus decoy sibling path with 'x' in place of '_'
+    await page.goto('/e2e_proj');
+    await expect(page.getByRole('status')).toHaveText(/empty pad/i);
+    await page.getByLabel('Pad editor for e2e_proj').fill('Parent root notes');
+    await expect(page.getByRole('status')).toHaveText(/saved/i, { timeout: 5_000 });
+
+    await page.goto('/e2e_proj/child_one');
+    await expect(page.getByRole('status')).toHaveText(/empty pad/i);
+    await page.getByLabel('Pad editor for e2e_proj/child_one').fill('Child one <raw> UTF-8');
+    await expect(page.getByRole('status')).toHaveText(/saved/i, { timeout: 5_000 });
+
+    await page.goto('/e2e_proj/child_one/grand_child');
+    await expect(page.getByRole('status')).toHaveText(/empty pad/i);
+    await page.getByLabel('Pad editor for e2e_proj/child_one/grand_child').fill('Deep grand child');
+    await expect(page.getByRole('status')).toHaveText(/saved/i, { timeout: 5_000 });
+
+    await page.goto('/e2exproj/decoy');
+    await expect(page.getByRole('status')).toHaveText(/empty pad/i);
+    await page.getByLabel('Pad editor for e2exproj/decoy').fill('Decoy must stay excluded');
+    await expect(page.getByRole('status')).toHaveText(/saved/i, { timeout: 5_000 });
+
+    // Return to parent pad: sidebar shows direct child only, not grandchild or decoy
+    await page.goto('/e2e_proj');
+    const sidebar = page.getByRole('complementary', { name: /subpages/i });
+    const directNav = sidebar.getByRole('navigation', { name: /direct subpages/i });
+    await expect(directNav.getByRole('link', { name: 'child_one' })).toBeVisible();
+    await expect(directNav.getByRole('link', { name: 'grand_child' })).toHaveCount(0);
+    await expect(directNav.getByRole('link', { name: 'decoy' })).toHaveCount(0);
+
+    // WCAG 2.2 AA check with populated subpages and export controls in light & dark mode
+    await assertWcagClean(page);
+    await page.getByRole('button', { name: /theme/i }).click();
+    await page.getByRole('button', { name: /theme/i }).click();
+    await assertWcagClean(page);
+
+    // Raw text export response headers and body
+    const rawRes = await request.get('/raw/e2e_proj/child_one.txt');
+    expect(rawRes.status()).toBe(200);
+    expect(rawRes.headers()['content-type']).toBe('text/plain; charset=utf-8');
+    expect(rawRes.headers()['x-content-type-options']).toBe('nosniff');
+    expect(await rawRes.text()).toBe('Child one <raw> UTF-8');
+
+    // Download ZIP via sidebar button and unzip real stream
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      sidebar.getByRole('link', { name: /download zip/i }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('e2e_proj.zip');
+    const stream = await download.createReadStream();
+    const bytes = await new Promise<Uint8Array>((resolveBytes, rejectBytes) => {
+      const chunks: Buffer[] = [];
+      stream.on('data', (chunk: Buffer) => {
+        chunks.push(chunk);
+      });
+      stream.on('end', () => {
+        resolveBytes(new Uint8Array(Buffer.concat(chunks)));
+      });
+      stream.on('error', rejectBytes);
+    });
+    const extracted = unzipSync(bytes);
+    expect(Object.keys(extracted).sort()).toEqual([
+      'e2e_proj.txt',
+      'e2e_proj/child_one.txt',
+      'e2e_proj/child_one/grand_child.txt',
+    ]);
+    expect(strFromU8(extracted['e2e_proj.txt'] ?? new Uint8Array())).toBe('Parent root notes');
+    expect(strFromU8(extracted['e2e_proj/child_one.txt'] ?? new Uint8Array())).toBe(
+      'Child one <raw> UTF-8',
+    );
+    expect(strFromU8(extracted['e2e_proj/child_one/grand_child.txt'] ?? new Uint8Array())).toBe(
+      'Deep grand child',
+    );
+
+    // Clicking subpage link navigates via SPA and deleting child removes it from parent sidebar
+    await directNav.getByRole('link', { name: 'child_one' }).click();
+    await expect(page).toHaveURL(/\/e2e_proj\/child_one$/);
+    const childEditor = page.getByLabel('Pad editor for e2e_proj/child_one');
+    await expect(childEditor).toHaveValue('Child one <raw> UTF-8');
+    await childEditor.fill('');
+    await expect(page.getByRole('status')).toHaveText(/empty pad/i, { timeout: 5_000 });
+
+    await page
+      .getByRole('navigation', { name: /breadcrumb/i })
+      .getByRole('link', { name: 'e2e_proj' })
+      .click();
+    await expect(page.getByText(/no subpages yet/i)).toBeVisible();
   });
 });
