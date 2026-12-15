@@ -3,4 +3,7 @@ packages:
   - 'packages/*'
   - 'e2e'
 
+minimumReleaseAgeExclude:
+  - '@types/react@19.3.4'
+
 pmOnFail: ignore

@@ -5,25 +5,24 @@
 ## Project Snapshot
 
 - **What it is**: Loginless, auto-saving public notepad clone of Dontpad (`NoteBook`), where normalized URL paths act as primary key, virtual folder hierarchy, and shareable link.
-- **Stack**: TypeScript (strict), Vite + React + CodeMirror 6 (`apps/web`), Node + Fastify (`apps/api`), shared Zod/normalizer (`packages/shared`), PostgreSQL 17 (`path` PK, `parent_path` index, `text_pattern_ops`), Redis 7 (M5+ rate limiting & M6+ write coalescing), pnpm workspaces, Vitest, Playwright + `@axe-core/playwright`, Docker Compose.
+- **Stack**: TypeScript (strict), Vite 8 + React 19 + `<textarea>` (`PadEditor`, swappable for CodeMirror 6) (`apps/web`), Node + Fastify (`apps/api`, M2), shared Zod 4/normalizer (`packages/shared`), PostgreSQL 17 (M2+), Redis 7 (M5+), pnpm 12 workspaces, Vitest 5, Playwright + `@axe-core/playwright` (M3+), Docker Compose.
 - **Hosting target**: TBD before M6 (Open Question — simplest target is container host + managed PostgreSQL + Cloudflare edge).
 
 ## Current State
 
-- **Active milestone**: **M0 Governance bootstrap (Day 0)** — completed, awaiting human approval before starting M1.
-- **Last green commit**: None yet (`git init` run `2026-12-15`; files ready to stage/commit upon M0 approval).
+- **Active milestone**: **M1 Router and editor shell (Day 1)** — Developer & QA checks complete (`packages/shared` + `apps/web`), awaiting human approval before M2.
+- **Last green commit**: `1568e80` (`main` — M0 governance bootstrap; M1 work ready on branch `milestone/m1-router-editor-shell`).
 - **What is next**:
-  1. Human reviews `m0-walkthrough.md` artifact and approves M0.
-  2. Start **M1 (Router and editor shell)** on branch `milestone/m1-router-editor-shell`: Designer handoff -> human design approval -> Architect handoff -> Developer (`PathNormalizer` tests first + shell) -> QA.
+  1. Human reviews & approves M1 deliverables (`m1-walkthrough.md`).
+  2. Start **M2 (Postgres and REST)**: Designer/Architect contracts -> PostgreSQL schema + migrations (`pads` table, `parent_path` index, `text_pattern_ops` index) -> Fastify REST API (`GET ?lastUpdate`, `POST` with optimistic `version` / `409` / delete on empty) -> real Postgres integration tests.
 
 ## Working Commands
 
-- `git init` — verified (`git version 2.56.1.windows.1`).
-- `node -v` — verified (`v26.14.0`; `PLAN.md` targets Node 22+ in CI/Docker).
-- `pnpm -v` — verified (`12.29.0` installed globally at `%APPDATA%\npm`).
-- `pnpm gates:fast` — verified green in M0 (`prettier --check .`, `eslint .`, workspace `typecheck`, workspace `test:unit`).
-- `pnpm audit --audit-level=high` — verified green (`No known vulnerabilities found`).
-- `pnpm secrets:check` — fails locally until `gitleaks` CLI is installed on Windows; runs in GitHub Actions via `gitleaks/gitleaks-action@v3`.
+- `pnpm --offline -r test:coverage` — verified green (`@notebook/shared` 17/17 tests, 98.07% coverage; `@notebook/web` 5/5 tests, 95.41% coverage).
+- `pnpm --offline format:check` & `pnpm --offline lint` & `pnpm --offline -r typecheck` — verified green (0 errors).
+- `pnpm --offline -r build && pnpm --offline check:bundle` — verified green (`94,320 B` gzipped JS vs `122,880 B` G5 cap).
+- `pnpm --dir apps/web --offline preview` — verified in Chrome on `http://127.0.0.1:4173`.
+- `pnpm audit --audit-level=high` — verified in M0 (`No known vulnerabilities found`); re-run with `BypassSandbox: true` after package additions.
 
 ## Conventions That Are Easy to Forget
 
@@ -31,22 +30,24 @@
 - Never install a package, skill, or MCP server without adding it to `docs/SKILLS_MCP_AUDIT.md` first.
 - All pad content and paths must be rendered strictly as text (no `dangerouslySetInnerHTML`, no `fs` path joining from user input).
 - Every `references/` doc must carry `Source URL(s)`, `Retrieval date`, `Library / Spec version`, and `Verified` header lines.
+- Use `SubmitEvent<HTMLFormElement>` instead of deprecated `FormEvent` with `@types/react@19.3.4`.
 
 ## Gotchas
 
 - **PostgreSQL `LIKE` with `_`**: `_` is a valid path character AND a single-char `LIKE` wildcard; always escape `\`, `%`, `_` (`ESCAPE '\'`) or use `starts_with()` with a `text_pattern_ops` index (see `ADR-003`).
-- **Trailing/repeated slashes & case**: `/MyPad//` must normalize to `mypad` (`ADR-004`). Reserved prefixes (`api`, `ws`, `raw`, `export`, `assets`, `robots.txt`, `favicon.ico`) must never resolve to pads.
+- **Trailing/repeated slashes & case**: `/MyPad//` normalizes to `mypad` (`ADR-004`). Reserved prefixes (`api`, `ws`, `raw`, `export`, `assets`, `robots.txt`, `favicon.ico`) are rejected by `PathNormalizer`.
 - **Polling payload**: Conditional `GET` with `lastUpdate` must return `{ changed: false }` **without** resending `body` when unchanged (`ADR-002`).
 - **Empty pads & lazy provisioning**: Do not insert a DB row when visiting an empty pad; saving empty text deletes the row.
-- **pnpm v12 offline sandbox**: `pmOnFail: ignore` in `pnpm-workspace.yaml` prevents `pnpm` from attempting registry lookups for `packageManager` inside offline sandboxes.
-- **TypeScript + ESLint compatibility**: `typescript-eslint` v8 supports TypeScript `<6.1.0`; TypeScript 7.x (`tsgo`) is incompatible with standard `typescript-eslint` v8 AST tooling, so TS is pinned to `5.9.3`, and `eslint` is pinned to `9.39.2` for `eslint-plugin-jsx-a11y@6.10.2`.
-- **Missing external spec & local binaries**: Separate `dontpad-behavior.md` research text was not attached (`references/dontpad-behavior.md` is `Verified: partial` from Master Plan PDF + public conventions); `docker` and `gitleaks` are not currently installed on Windows `PATH`.
+- **pnpm v12 offline sandbox**: Running `pnpm -r` or `pnpm --filter` inside the no-network sandbox stalls trying to verify lockfile/supply-chain metadata unless `--offline` is passed; `pmOnFail: ignore` in `pnpm-workspace.yaml` handles `packageManager` checks.
+- **ESLint `projectService` & config files**: `apps/web/vite.config.ts` and `packages/shared/vitest.config.ts` require dedicated `tsconfig.node.json` files referenced in `eslint.config.mjs` so `strictTypeChecked` rules (`strictNullChecks`) work properly.
+- **jsdom `replaceState('///')`**: `window.history.replaceState` treats `'///'` as an invalid protocol-relative URL in jsdom; test `'///'` normalization via `classifyRoute('///')` directly.
+- **Missing external spec & local binaries**: `references/dontpad-behavior.md` is `Verified: partial`; `docker` and `gitleaks` are not currently installed on Windows `PATH` (`docker` is needed starting in M2).
 
 ## Open Questions for the Human
 
-1. **Hosting target (before M6)**: Confirm target platform (e.g., container host + managed Postgres + Cloudflare).
-2. **Docker / local binaries**: Confirm whether Docker Desktop (needed before M2 integration tests) and `gitleaks` CLI (needed for local `pnpm secrets:check`) will be installed locally on Windows.
-3. **Optional M7 scope**: Confirm priority on Yjs real-time sync, client-side AES-GCM Private Link mode, and optional pad password lock after M5/M6.
+1. **Docker / PostgreSQL (needed for M2)**: How should PostgreSQL run locally on Windows for M2 integration tests (install Docker Desktop or local PostgreSQL)?
+2. **gitleaks CLI**: Will `gitleaks` be installed locally on Windows for `pnpm secrets:check`, or run only in CI (`gitleaks/gitleaks-action@v3`)?
+3. **Hosting target (before M6)**: Confirm target platform (e.g., container host + managed Postgres + Cloudflare).
 
 ## Glossary
 

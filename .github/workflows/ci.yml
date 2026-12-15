@@ -43,3 +43,31 @@ jobs:
         uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  g1-tests-and-g5-bundle:
+    name: G1 Unit Tests & G5 Bundle Budget
+    runs-on: ubuntu-latest
+    needs: g0-static
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run unit tests with coverage thresholds (G1)
+        run: pnpm test:coverage
+
+      - name: Build production bundles and enforce <= 120 KB gzip JS budget (G5)
+        run: pnpm build && pnpm check:bundle
+
+      - name: Dependency vulnerability audit (G2 baseline)
+        run: pnpm audit:deps

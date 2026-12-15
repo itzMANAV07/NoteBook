@@ -76,6 +76,24 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
 - **Alternatives considered**: Copying `AGENTS.md` into `.agents/rules/agents.md` (unnecessary duplication consuming double rules budget, though deduplicated by path).
 - **Consequences**: `AGENTS.md` is live on every conversation turn in this workspace; operational workflows stay documented in `WORKFLOWS.md` and `docs/ROLES.md`.
 
+## ADR-009 Plain `<textarea>` editor in M1 (`PadEditor`), keeping `Editor` abstraction swappable for CodeMirror 6
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: `PLAN.md` §2 notes `Vite + React + CodeMirror 6 (or plain textarea in M1)`, while Gate G5 mandates `<= 120 KB` gzipped initial JS for MVP and Gate G3 requires strict WCAG 2.2 AA accessibility.
+- **Decision**: Implement M1's `PadEditor` as an accessible, full-viewport controlled `<textarea>` behind a clean component boundary (`value`, `onChange`, `ariaLabel`, `readOnly`). CodeMirror 6 can be layered behind this same boundary or code-split later if syntax/line-number features are needed without breaking the 120 KB initial bundle budget.
+- **Alternatives considered**: Bundling CodeMirror 6 directly into M1 initial chunk (adds bundle overhead before backend/sync exist).
+- **Consequences**: Smaller initial bundle (`<< 120 KB` gzipped), native screen-reader/IME/zoom support out of the box, and clean upgrade seam if CodeMirror 6 is introduced later.
+
+## ADR-010 Canonical `PathNormalizer` rules & `classifyRoute` separation
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: `/` (root path) must serve a usable entry experience without creating a DB pad with empty string primary key `""`, whereas `/api/*`, `/raw/*`, `/export/*`, `/ws/*`, `/assets/*`, `/robots.txt`, `/favicon.ico` must never resolve as pads, and client/server must agree identically on valid paths.
+- **Decision**: Export both `normalizePath(raw): Result<NormalizedPadPath, PathNormalizationError>` (which rejects empty paths with `EMPTY_PATH` for API/DB safety) and `classifyRoute(pathname)` (which treats `/` as `{ kind: 'root' }`, valid normalized paths as `{ kind: 'pad', needsCanonicalRedirect }`, and invalid/reserved paths as `{ kind: 'invalid', error }`).
+- **Alternatives considered**: Allowing `""` as a stored pad path (breaks `parent_path` distinction between root-level pads and the root itself).
+- **Consequences**: Clean separation between root landing UI and valid stored pad keys, with zero ambiguity across `apps/web`, `apps/api`, and `packages/shared`.
+
 ---
 
 ## Iteration Log
@@ -90,3 +108,14 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
   4. `typescript@7.x` (`tsgo`) is incompatible with `typescript-eslint` v8 (`<6.1.0` peer range), and `eslint-plugin-jsx-a11y@6.10.2` targets ESLint `<=9.x`. Also `tseslint.config()` is deprecated in favor of `defineConfig()` from `eslint/config`, and `strictTypeChecked` needed scoping strictly to `**/*.{ts,tsx}` so untyped JS configs (`eslint.config.mjs`) pass without false errors.
   5. `tsc -p tsconfig.base.json --noEmit` with `"files": []` throws `TS18002` when no workspace `.ts` files exist yet; root `"typecheck"` now runs `pnpm -r --if-present typecheck` so M0 passes with zero app code and M1+ typecheck each workspace.
 - **What changed**: Pinned `typescript@5.9.3` and `eslint@9.39.2` in audit and `package.json`; added `pmOnFail: ignore` to `pnpm-workspace.yaml`; updated `eslint.config.mjs` to `defineConfig()` with TS-scoped `strictTypeChecked`; documented verified Antigravity rules loading (`ADR-008`); rejected `Ponytail` and `RTK` in `docs/SKILLS_MCP_AUDIT.md` with official source justification; generated `pnpm-lock.yaml` (`pnpm audit --audit-level=high` clean).
+
+### 2026-12-15 — M1 Router and Editor Shell
+
+- **What was tried**: Implemented `@notebook/shared` (`PathNormalizer`, Zod v4 schemas, SOLID interfaces) and `@notebook/web` (Vite 8 + React 19 catch-all router, breadcrumbs, collapsible sidebar, light/dark WCAG 2.2 AA tokens, controlled `<textarea>` editor), and ran G0/G1/G5 plus a live Chrome QA walkthrough against `http://127.0.0.1:4173`.
+- **What failed / surprised**:
+  1. Running `pnpm -r` or `pnpm --filter` inside the no-network sandbox stalled attempting lockfile/supply-chain registry metadata checks; passing `--offline` resolved immediately (`~6s`).
+  2. `packages/shared/vitest.config.ts` and `apps/web/vite.config.ts` triggered `projectService` / `strictNullChecks` errors under ESLint until dedicated `tsconfig.node.json` files were added and matched in `eslint.config.mjs`.
+  3. `@types/react@19.3.4` deprecated `FormEvent` in favor of `SubmitEvent<HTMLFormElement>`.
+  4. `window.history.replaceState(null, '', '///')` throws `SecurityError` in jsdom because `///` parses as a protocol-relative URL; root-slash normalization is tested directly via `classifyRoute('///')`.
+  5. QA browser run caught a `404` for `/favicon.ico` on initial load.
+- **What changed**: Added `tsconfig.node.json` configs + `@types/node@26.6.12` (audited), switched form handlers to `SubmitEvent<HTMLFormElement>`, added inline SVG `<link rel="icon">` data URI to `apps/web/index.html`, and added `scripts/check-bundle-size.mjs` (`94,320 B` gzipped vs `122,880 B` G5 cap).

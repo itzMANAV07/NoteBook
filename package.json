@@ -11,12 +11,14 @@
   "scripts": {
     "dev": "pnpm -r --parallel dev",
     "build": "pnpm -r --if-present build",
+    "check:bundle": "node scripts/check-bundle-size.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "typecheck": "pnpm -r --if-present typecheck",
     "secrets:check": "gitleaks dir . --no-banner --redact",
     "test:unit": "pnpm -r --if-present test:unit",
+    "test:coverage": "pnpm -r --if-present test:coverage",
     "test:integration": "pnpm -r --if-present test:integration",
     "test": "pnpm test:unit && pnpm test:integration",
     "e2e": "pnpm --filter ./e2e --if-present test",
@@ -27,6 +29,7 @@
   },
   "devDependencies": {
     "@eslint/js": "9.39.2",
+    "@types/node": "26.6.12",
     "eslint": "9.39.2",
     "eslint-plugin-jsx-a11y": "6.10.2",
     "eslint-plugin-security": "4.2.1",

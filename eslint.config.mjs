@@ -19,10 +19,26 @@ export default defineConfig(
   pluginSecurity.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],
+    ignores: ['**/*.config.ts'],
     extends: [...tseslint.configs.strictTypeChecked],
     languageOptions: {
       parserOptions: {
         projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'error',
+      '@typescript-eslint/no-non-null-assertion': 'error',
+    },
+  },
+  {
+    files: ['**/*.config.ts'],
+    extends: [...tseslint.configs.strictTypeChecked],
+    languageOptions: {
+      parserOptions: {
+        projectService: false,
+        project: ['apps/*/tsconfig.node.json', 'packages/*/tsconfig.node.json'],
         tsconfigRootDir: import.meta.dirname,
       },
     },

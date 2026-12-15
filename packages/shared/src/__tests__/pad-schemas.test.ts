@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import {
+  GetPadQuerySchema,
+  MAX_BODY_BYTES,
+  NormalizedPathSchema,
+  SavePadBodySchema,
+} from '../index.js';
+
+describe('NormalizedPathSchema', () => {
+  it('accepts canonical normalized pad paths', () => {
+    expect(NormalizedPathSchema.safeParse('project/todo_1-a').success).toBe(true);
+  });
+
+  it('rejects non-canonical, empty, or reserved paths', () => {
+    expect(NormalizedPathSchema.safeParse('').success).toBe(false);
+    expect(NormalizedPathSchema.safeParse('/project').success).toBe(false);
+    expect(NormalizedPathSchema.safeParse('Project').success).toBe(false);
+    expect(NormalizedPathSchema.safeParse('project/').success).toBe(false);
+    expect(NormalizedPathSchema.safeParse('api/test').success).toBe(false);
+    expect(NormalizedPathSchema.safeParse('a//b').success).toBe(false);
+  });
+});
+
+describe('GetPadQuerySchema', () => {
+  it('accepts optional non-negative integer lastUpdate and rejects unknown keys', () => {
+    expect(GetPadQuerySchema.safeParse({}).success).toBe(true);
+    const parsed = GetPadQuerySchema.safeParse({ lastUpdate: '1700000000000' });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.lastUpdate).toBe(1700000000000);
+    }
+    expect(GetPadQuerySchema.safeParse({ lastUpdate: '-1' }).success).toBe(false);
+    expect(GetPadQuerySchema.safeParse({ extra: 'nope' }).success).toBe(false);
+  });
+});
+
+describe('SavePadBodySchema', () => {
+  it('accepts empty and valid UTF-8 payloads within MAX_BODY_BYTES', () => {
+    expect(SavePadBodySchema.safeParse({ body: '', baseVersion: 0 }).success).toBe(true);
+    expect(SavePadBodySchema.safeParse({ body: 'hello', baseVersion: 3 }).success).toBe(true);
+  });
+
+  it('enforces 512 KB UTF-8 byte limit and strict object keys', () => {
+    const exactBytes = 'a'.repeat(MAX_BODY_BYTES);
+    expect(SavePadBodySchema.safeParse({ body: exactBytes, baseVersion: 1 }).success).toBe(true);
+
+    const tooManyBytes = 'a'.repeat(MAX_BODY_BYTES + 1);
+    expect(SavePadBodySchema.safeParse({ body: tooManyBytes, baseVersion: 1 }).success).toBe(false);
+
+    // 4-byte UTF-8 characters exceed 512 KB byte limit even with fewer than 524288 JS chars
+    const multiByteOverflow = '😀'.repeat(Math.floor(MAX_BODY_BYTES / 4) + 1);
+    expect(SavePadBodySchema.safeParse({ body: multiByteOverflow, baseVersion: 1 }).success).toBe(
+      false,
+    );
+
+    expect(SavePadBodySchema.safeParse({ body: 'ok', baseVersion: -1 }).success).toBe(false);
+    expect(SavePadBodySchema.safeParse({ body: 'ok', baseVersion: 0, unknown: true }).success).toBe(
+      false,
+    );
+  });
+});
