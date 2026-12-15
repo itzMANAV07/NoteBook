@@ -14,7 +14,7 @@ export function PadEditor({ padPath, value, onChange }: PadEditorProps) {
       onChange={(event) => {
         onChange(event.target.value);
       }}
-      placeholder="Start typing... Autosave and multi-tab sync arrive in M2/M3."
+      placeholder="Start typing... Changes autosave automatically."
     />
   );
 }

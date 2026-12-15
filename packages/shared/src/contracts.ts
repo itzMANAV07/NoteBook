@@ -78,9 +78,13 @@ export type SyncEvent =
     }
   | { readonly type: 'conflict'; readonly conflict: SyncConflictInfo };
 
+export type ConflictResolution = 'keep_local' | 'accept_server';
+
 export interface SyncStrategy {
   start(path: string, onEvent: (event: SyncEvent) => void): void;
   notifyLocalChange(body: string): void;
   flush(): Promise<void>;
   stop(): void;
+  resolveConflict?: (resolution: ConflictResolution) => Promise<void>;
+  retryNow?: () => Promise<void>;
 }

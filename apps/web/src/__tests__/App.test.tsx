@@ -1,11 +1,21 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '../App.js';
+import { LocalShellSync } from '../sync/local-shell.js';
+import { PollingSync, type VisibilitySource } from '../sync/polling-sync.js';
+import { TransportTransientError, type PadSyncTransport } from '../sync/transport.js';
 
-describe('NoteBook M1 Router & Editor Shell', () => {
+const alwaysVisible: VisibilitySource = {
+  isVisible: () => true,
+  onVisibilityChange: () => () => {},
+  onBeforeUnload: () => () => {},
+  onOnline: () => () => {},
+};
+
+describe('NoteBook M1/M3 Router, Sync & Editor Shell', () => {
   it('renders root landing jumper on /, validates bad inputs, and navigates to normalized pad path', () => {
     window.history.replaceState(null, '', '/');
-    render(<App />);
+    render(<App syncStrategy={new LocalShellSync()} />);
 
     expect(window.location.pathname).toBe('/');
     expect(screen.getByRole('heading', { name: /notebook/i })).toBeInTheDocument();
@@ -29,7 +39,7 @@ describe('NoteBook M1 Router & Editor Shell', () => {
 
   it('canonicalizes catch-all routes, handles breadcrumb clicks, and renders text safely', () => {
     window.history.replaceState(null, '', '/My_Team//Backend-Notes///Todo/');
-    render(<App />);
+    render(<App syncStrategy={new LocalShellSync()} />);
 
     expect(window.location.pathname).toBe('/my_team/backend-notes/todo');
 
@@ -62,7 +72,7 @@ describe('NoteBook M1 Router & Editor Shell', () => {
   it('renders InvalidPathView for reserved/illegal paths and supports returning home', () => {
     for (const badPath of ['/api/pads', '/robots.txt', '/bad path!', '/a/b/c/d/e/f/g/h/i/j/k']) {
       window.history.replaceState(null, '', badPath);
-      const { unmount } = render(<App />);
+      const { unmount } = render(<App syncStrategy={new LocalShellSync()} />);
 
       expect(screen.getByRole('heading', { name: /invalid pad path/i })).toBeInTheDocument();
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
@@ -77,7 +87,7 @@ describe('NoteBook M1 Router & Editor Shell', () => {
 
   it('supports skip link, collapsible sidebar, subpage validation, theme cycle, and popstate', () => {
     window.history.replaceState(null, '', '/project');
-    render(<App />);
+    render(<App syncStrategy={new LocalShellSync()} />);
 
     const skipLink = screen.getByRole('link', { name: /skip to pad editor/i });
     expect(skipLink).toHaveAttribute('href', '#pad-editor');
@@ -118,5 +128,132 @@ describe('NoteBook M1 Router & Editor Shell', () => {
     window.history.replaceState(null, '', '/popped-pad');
     fireEvent(window, new PopStateEvent('popstate'));
     expect(screen.getByLabelText('Pad editor for popped-pad')).toBeInTheDocument();
+  });
+
+  it('integrates PollingSync conflict preservation and Keep mine recovery inside App', async () => {
+    const transport: PadSyncTransport = {
+      getPad: vi.fn<PadSyncTransport['getPad']>().mockResolvedValue({
+        changed: true,
+        body: 'v1 text',
+        version: 1,
+        lastUpdate: 100,
+      }),
+      savePad: vi
+        .fn<PadSyncTransport['savePad']>()
+        .mockResolvedValueOnce({
+          kind: 'conflict',
+          currentBody: 'server v2',
+          currentVersion: 2,
+          lastUpdate: 200,
+        })
+        .mockResolvedValueOnce({
+          kind: 'saved',
+          deleted: false,
+          version: 3,
+          lastUpdate: 300,
+        }),
+    };
+
+    const sync = new PollingSync(transport, alwaysVisible, {
+      debounceMs: 10,
+      pollIntervalMs: 60_000,
+    });
+    window.history.replaceState(null, '', '/sync-ui');
+    render(<App syncStrategy={sync} />);
+
+    const editor = await screen.findByLabelText('Pad editor for sync-ui');
+    await vi.waitFor(() => {
+      expect(editor).toHaveValue('v1 text');
+    });
+
+    fireEvent.change(editor, { target: { value: 'local conflict draft' } });
+    const conflictRegion = await screen.findByRole('region', { name: /sync conflict/i });
+    expect(conflictRegion).toHaveTextContent(/server v2/i);
+    expect(editor).toHaveValue('local conflict draft');
+
+    fireEvent.click(screen.getByRole('button', { name: /copy my draft/i }));
+    expect(screen.getByRole('button', { name: /draft copied/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /keep mine/i }));
+    await vi.waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent(/saved/i);
+    });
+    expect(editor).toHaveValue('local conflict draft');
+  });
+
+  it('supports clipboard copy, Use server version, and manual Retry now in App', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    const originalDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      const transport: PadSyncTransport = {
+        getPad: vi.fn<PadSyncTransport['getPad']>().mockResolvedValue({
+          changed: true,
+          body: 'server initial',
+          version: 1,
+          lastUpdate: 100,
+        }),
+        savePad: vi
+          .fn<PadSyncTransport['savePad']>()
+          .mockResolvedValueOnce({
+            kind: 'conflict',
+            currentBody: 'remote newer',
+            currentVersion: 2,
+            lastUpdate: 200,
+          })
+          .mockRejectedValueOnce(new TransportTransientError('Network offline'))
+          .mockResolvedValueOnce({
+            kind: 'saved',
+            deleted: false,
+            version: 3,
+            lastUpdate: 300,
+          }),
+      };
+
+      const sync = new PollingSync(transport, alwaysVisible, {
+        debounceMs: 10,
+        pollIntervalMs: 60_000,
+        initialBackoffMs: 60_000,
+      });
+      window.history.replaceState(null, '', '/retry-ui');
+      render(<App syncStrategy={sync} />);
+
+      const editor = await screen.findByLabelText('Pad editor for retry-ui');
+      await vi.waitFor(() => {
+        expect(editor).toHaveValue('server initial');
+      });
+
+      fireEvent.change(editor, { target: { value: 'my conflict text' } });
+      await screen.findByRole('region', { name: /sync conflict/i });
+
+      fireEvent.click(screen.getByRole('button', { name: /copy my draft/i }));
+      expect(writeText).toHaveBeenCalledWith('my conflict text');
+
+      fireEvent.click(screen.getByRole('button', { name: /use server version/i }));
+      await vi.waitFor(() => {
+        expect(editor).toHaveValue('remote newer');
+      });
+      expect(screen.queryByRole('region', { name: /sync conflict/i })).not.toBeInTheDocument();
+
+      fireEvent.change(editor, { target: { value: 'queued while offline' } });
+      await screen.findByRole('alert');
+      expect(screen.getByRole('alert')).toHaveTextContent(/offline/i);
+
+      fireEvent.click(screen.getByRole('button', { name: /retry now/i }));
+      await vi.waitFor(() => {
+        expect(screen.getByRole('status')).toHaveTextContent(/saved/i);
+      });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    } finally {
+      if (originalDescriptor !== undefined) {
+        Object.defineProperty(navigator, 'clipboard', originalDescriptor);
+      } else {
+        Reflect.deleteProperty(navigator, 'clipboard');
+      }
+    }
   });
 });

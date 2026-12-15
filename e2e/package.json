@@ -1,0 +1,19 @@
+{
+  "name": "@notebook/e2e",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@notebook/api": "workspace:*",
+    "@notebook/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.0",
+    "tsx": "4.23.16"
+  }
+}

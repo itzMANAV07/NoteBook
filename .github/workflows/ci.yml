@@ -112,3 +112,47 @@ jobs:
         env:
           DATABASE_URL: postgresql://notebook:notebook_ci_password@127.0.0.1:5432/notebook_test
         run: pnpm --filter @notebook/api test:integration
+
+  g3-g4-e2e-and-a11y:
+    name: G3 E2E & G4 Accessibility (Playwright + Axe)
+    runs-on: ubuntu-latest
+    needs: g0-static
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: notebook_test
+          POSTGRES_USER: notebook
+          POSTGRES_PASSWORD: notebook_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build production bundles
+        run: pnpm build
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @notebook/e2e exec playwright install --with-deps chromium
+
+      - name: Run Playwright E2E and WCAG 2.2 AA axe suite against PostgreSQL
+        env:
+          DATABASE_URL: postgresql://notebook:notebook_ci_password@127.0.0.1:5432/notebook_test
+        run: pnpm e2e

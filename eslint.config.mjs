@@ -38,7 +38,11 @@ export default defineConfig(
     languageOptions: {
       parserOptions: {
         projectService: false,
-        project: ['apps/*/tsconfig.node.json', 'packages/*/tsconfig.node.json'],
+        project: [
+          'apps/*/tsconfig.node.json',
+          'packages/*/tsconfig.node.json',
+          'e2e/tsconfig.json',
+        ],
         tsconfigRootDir: import.meta.dirname,
       },
     },

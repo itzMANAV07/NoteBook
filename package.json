@@ -15,7 +15,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
-    "typecheck": "tsc -p packages/shared/tsconfig.json && pnpm -r --if-present typecheck",
+    "typecheck": "tsc -p packages/shared/tsconfig.json && tsc -p apps/api/tsconfig.json && pnpm -r --if-present typecheck",
     "secrets:check": "gitleaks dir . --no-banner --redact",
     "test:unit": "pnpm -r --if-present test:unit",
     "test:coverage": "pnpm -r --if-present test:coverage",

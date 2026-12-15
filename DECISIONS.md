@@ -112,6 +112,24 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
 - **Alternatives considered**: Coupling routes directly to a module-level `pg.Pool` singleton (breaks unit testability and violates Dependency Inversion).
 - **Consequences**: Fast, isolated route/service tests and clean separation from PostgreSQL integration tests.
 
+## ADR-013 Single-flight `PollingSync` serialization & `fetch(..., { keepalive: true })` unload flush
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: Rapid typing overlapping a debounced `POST` or `visibilitychange` flush would fire concurrent `POST`s with identical `baseVersion`, triggering false self-`409` conflicts. Additionally, `navigator.sendBeacon` defaults to `text/plain` unless wrapped in a `Blob` and offers less predictable `application/json` handling with Fastify.
+- **Decision**: Serialize writes inside `PollingSync` via a single-flight lock (coalescing any edits made during an in-flight `POST` into one follow-up write after it returns), pause polling while `document.visibilityState !== 'visible'`, and flush dirty state on `beforeunload`/`visibilitychange` with `fetch(..., { method: 'POST', headers: { 'content-type': 'application/json' }, keepalive: true })`.
+- **Alternatives considered**: Unserialized concurrent `POST`s (causes false self-409s); `sendBeacon` with `Blob` (less consistent JSON content-type/response inspection).
+- **Consequences**: Zero self-induced 409 conflicts under fast typing, instant background flush on tab close/switch, and clean unit testability via injected transport & fake timers.
+
+## ADR-014 `e2e/` Playwright harness supports real PostgreSQL or local ephemeral `PadRepository`
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: Playwright E2E and `@axe-core/playwright` (`G3`/`G4`) must test the built Vite SPA served by Fastify (`buildApp`), while local Windows hosts without Docker still need to execute full two-tab browser sync, conflict, offline, and accessibility E2E suites.
+- **Decision**: `e2e/server.ts` launches `buildApp` serving `apps/web/dist`, injecting `PostgresPadRepository` + migrations when `DATABASE_URL` is set (as in CI `postgres:17-alpine`) and an in-memory `PadRepository` when `DATABASE_URL` is unset locally.
+- **Alternatives considered**: Hard-requiring Docker for any Playwright E2E run (would block local browser/a11y verification on Windows without Docker).
+- **Consequences**: Identical Fastify HTTP/SPA/REST behavior tested in Playwright both locally and in CI with PostgreSQL.
+
 ---
 
 ## Iteration Log
@@ -148,3 +166,13 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
   4. `@typescript-eslint/no-duplicate-type-constituents` forbids `| undefined` on optional function parameters (`lastUpdate?: number`) while object properties still require `| undefined` under `exactOptionalPropertyTypes: true`.
   5. Real PostgreSQL integration tests cannot execute locally because neither `docker` nor `psql` is installed on Windows; `afterAll` was hardened so missing `DATABASE_URL` exits with one clean message instead of a secondary `pool.end()` TypeError.
 - **What changed**: Audited and installed `fastify@5.12.9`, `@fastify/static@11.0.0`, `pg@8.23.1`, `@types/pg@8.23.1`, `tsx@4.23.16`, and `zod@4.6.7` in `apps/api`; achieved `98.78%` line coverage across `apps/api` unit/route tests and wired `postgres:17-alpine` in `.github/workflows/ci.yml`.
+
+### 2026-12-15 — M3 Sync and autosave
+
+- **What was tried**: Implemented `PollingSync` (`SyncStrategy`), `FetchPadSyncTransport`, non-destructive `StatusBanner` (conflict resolution with `Keep mine`, `Use server version`, `Copy my draft`, collapsible `View server text`; `Offline` / `Error` banners with `Retry now`), Vite `/api` dev proxy, `@notebook/api/lib` export (`buildApp`, `createPool`, `runMigrations`, `PostgresPadRepository`), and `e2e/` Playwright + `@axe-core/playwright` test workspace (`G3`/`G4`).
+- **What failed / surprised**:
+  1. Initial `apps/web` unit coverage stood at `78.76%` branches (`< 80%` G1 threshold) until fallback banner, clipboard, malformed payload, `browserVisibilitySource()`, and dirty-poll conflict branches were added (`89.82%` branches / `96.16%` lines).
+  2. Playwright Chromium binary cache held build `1255` instead of `1259` required by `@playwright/test@1.66.0` (resolved via `playwright install chromium`).
+  3. Testing `/api/forbidden` in E2E returned Fastify JSON 404 rather than React `<InvalidPathView />` because `/api/*` is a reserved server prefix; testing `/bad!path` exercises the actual SPA `<InvalidPathView />`.
+  4. Playwright's `webServer` process-tree teardown invokes Windows `taskkill /T /F`, which hangs inside the Windows command sandbox; replacing `webServer` with `e2e/global-setup.ts` (`startE2EServer()` with `app.server.closeAllConnections()` + `app.close()`) shuts Fastify down cleanly on both Windows sandbox and Linux CI.
+- **What changed**: Audited `@playwright/test@1.66.0` and `@axe-core/playwright@4.14.1` in `docs/SKILLS_MCP_AUDIT.md`; recorded `ADR-013` and `ADR-014`; kept initial JS bundle at `97,962 B` gzipped (`<= 122,880 B` G5 cap); added `g3-g4-e2e-and-a11y` CI job with `postgres:17-alpine`; verified 58 unit tests + 6 Playwright E2E/axe tests green.

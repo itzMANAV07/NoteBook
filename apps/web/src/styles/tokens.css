@@ -15,6 +15,12 @@
   --status-conflict: #9a6700;
   --status-error: #cf222e;
   --status-offline: #57606a;
+  --banner-conflict-bg: #fff8c5;
+  --banner-conflict-text: #6e4a00;
+  --banner-error-bg: #ffebe9;
+  --banner-error-text: #82071e;
+  --banner-offline-bg: #eaeef2;
+  --banner-offline-text: #24292f;
   --font-sans:
     system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-mono:
@@ -39,6 +45,12 @@
     --status-conflict: #d29922;
     --status-error: #f85149;
     --status-offline: #9da7b3;
+    --banner-conflict-bg: #2b2111;
+    --banner-conflict-text: #f2cc60;
+    --banner-error-bg: #31181c;
+    --banner-error-text: #ffa198;
+    --banner-offline-bg: #21262d;
+    --banner-offline-text: #f0f6fc;
   }
 }
 
@@ -58,6 +70,12 @@
   --status-conflict: #d29922;
   --status-error: #f85149;
   --status-offline: #9da7b3;
+  --banner-conflict-bg: #2b2111;
+  --banner-conflict-text: #f2cc60;
+  --banner-error-bg: #31181c;
+  --banner-error-text: #ffa198;
+  --banner-offline-bg: #21262d;
+  --banner-offline-text: #f0f6fc;
 }
 
 *,
@@ -348,6 +366,56 @@ body,
   min-height: 2.25rem;
   color: var(--focus-ring);
   font-weight: 600;
+}
+
+.status-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 0.875rem;
+}
+
+.status-banner[data-variant='conflict'] {
+  background: var(--banner-conflict-bg);
+  color: var(--banner-conflict-text);
+}
+
+.status-banner[data-variant='error'] {
+  background: var(--banner-error-bg);
+  color: var(--banner-error-text);
+}
+
+.status-banner[data-variant='offline'] {
+  background: var(--banner-offline-bg);
+  color: var(--banner-offline-text);
+}
+
+.banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.conflict-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.conflict-preview {
+  margin: 0.5rem 0 0;
+  padding: 0.625rem;
+  max-height: 10rem;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.375rem;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 @media (max-width: 767px) {

@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { classifyRoute, type SyncStatus } from '@notebook/shared';
+import {
+  classifyRoute,
+  type SyncConflictInfo,
+  type SyncStatus,
+  type SyncStrategy,
+} from '@notebook/shared';
 import { Breadcrumbs } from './components/Breadcrumbs.js';
 import { InvalidPathView } from './components/InvalidPathView.js';
 import { PadEditor } from './components/PadEditor.js';
 import { RootLanding } from './components/RootLanding.js';
 import { SaveStatusBadge } from './components/SaveStatusBadge.js';
+import { StatusBanner } from './components/StatusBanner.js';
 import { SubpagesSidebar } from './components/SubpagesSidebar.js';
-import { LocalShellSync } from './sync/local-shell.js';
+import { PollingSync } from './sync/polling-sync.js';
+import { FetchPadSyncTransport } from './sync/transport.js';
 
 type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -32,15 +39,24 @@ function getThemeLabel(mode: ThemeMode): string {
   }
 }
 
-export function App() {
+export interface AppProps {
+  readonly syncStrategy?: SyncStrategy;
+}
+
+export function App({ syncStrategy: injectedSync }: AppProps = {}) {
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const [themeMode, setThemeMode] = useState<ThemeMode>('system');
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => window.innerWidth >= 768);
   const [body, setBody] = useState('');
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('empty');
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<SyncConflictInfo | null>(null);
 
   const route = useMemo(() => classifyRoute(pathname), [pathname]);
-  const syncStrategy = useMemo(() => new LocalShellSync(), []);
+  const syncStrategy = useMemo(
+    () => injectedSync ?? new PollingSync(new FetchPadSyncTransport()),
+    [injectedSync],
+  );
 
   useEffect(() => {
     function handlePopState() {
@@ -78,14 +94,31 @@ export function App() {
       syncStrategy.stop();
       setBody('');
       setSyncStatus('empty');
+      setStatusMessage(null);
+      setConflict(null);
       return;
     }
 
     setBody('');
+    setSyncStatus('empty');
+    setStatusMessage(null);
+    setConflict(null);
+
     syncStrategy.start(route.pad.path, (event) => {
       if (event.type === 'status') {
         setSyncStatus(event.status);
+        setStatusMessage(event.message ?? null);
+        if (event.status !== 'conflict') {
+          setConflict(null);
+        }
+        return;
       }
+      if (event.type === 'remote_update') {
+        setBody(event.body);
+        setConflict(null);
+        return;
+      }
+      setConflict(event.conflict);
     });
 
     return () => {
@@ -103,6 +136,13 @@ export function App() {
   function handleEditorChange(nextValue: string) {
     setBody(nextValue);
     syncStrategy.notifyLocalChange(nextValue);
+  }
+
+  function handleCopyDraft() {
+    const clipboard = (navigator as { readonly clipboard?: Clipboard }).clipboard;
+    if (clipboard !== undefined) {
+      void clipboard.writeText(body).catch(() => undefined);
+    }
   }
 
   return (
@@ -155,7 +195,24 @@ export function App() {
             <InvalidPathView error={route.error} onNavigate={navigateTo} />
           ) : null}
           {route.kind === 'pad' ? (
-            <PadEditor padPath={route.pad.path} value={body} onChange={handleEditorChange} />
+            <>
+              <StatusBanner
+                status={syncStatus}
+                statusMessage={statusMessage}
+                conflict={conflict}
+                onKeepLocal={() => {
+                  void syncStrategy.resolveConflict?.('keep_local');
+                }}
+                onAcceptServer={() => {
+                  void syncStrategy.resolveConflict?.('accept_server');
+                }}
+                onCopyDraft={handleCopyDraft}
+                onRetryNow={() => {
+                  void syncStrategy.retryNow?.();
+                }}
+              />
+              <PadEditor padPath={route.pad.path} value={body} onChange={handleEditorChange} />
+            </>
           ) : null}
         </main>
 
