@@ -5,24 +5,24 @@
 ## Project Snapshot
 
 - **What it is**: Loginless, auto-saving public notepad clone of Dontpad (`NoteBook`), where normalized URL paths act as primary key, virtual folder hierarchy, and shareable link.
-- **Stack**: TypeScript (strict), Vite 8 + React 19 + `<textarea>` (`PadEditor`, swappable for CodeMirror 6) (`apps/web`), Node + Fastify (`apps/api`, M2), shared Zod 4/normalizer (`packages/shared`), PostgreSQL 17 (M2+), Redis 7 (M5+), pnpm 12 workspaces, Vitest 5, Playwright + `@axe-core/playwright` (M3+), Docker Compose.
+- **Stack**: TypeScript (strict), Vite 8 + React 19 + `<textarea>` (`PadEditor`) (`apps/web`), Node + Fastify 5 + `@fastify/static` + `pg` 8 (`apps/api`), shared Zod 4/normalizer (`packages/shared`), PostgreSQL 17 (`pads` PK + `parent_path` + `text_pattern_ops`), Redis 7 (M5+), pnpm 12 workspaces, Vitest 5, Playwright (M3+), Docker Compose.
 - **Hosting target**: TBD before M6 (Open Question — simplest target is container host + managed PostgreSQL + Cloudflare edge).
 
 ## Current State
 
-- **Active milestone**: **M1 Router and editor shell (Day 1)** — Developer & QA checks complete (`packages/shared` + `apps/web`), awaiting human approval before M2.
-- **Last green commit**: `1568e80` (`main` — M0 governance bootstrap; M1 work ready on branch `milestone/m1-router-editor-shell`).
+- **Active milestone**: **M2 Postgres and REST (Days 2 to 3)** — implementation, unit/route tests, migrations, and CI Postgres job complete on `milestone/m2-postgres-rest`; awaiting human approval (and local Docker/Postgres availability to execute `test:integration` locally) before M3.
+- **Last green commit**: `c7d11c9` (`main` — M1 router and editor shell).
 - **What is next**:
-  1. Human reviews & approves M1 deliverables (`m1-walkthrough.md`).
-  2. Start **M2 (Postgres and REST)**: Designer/Architect contracts -> PostgreSQL schema + migrations (`pads` table, `parent_path` index, `text_pattern_ops` index) -> Fastify REST API (`GET ?lastUpdate`, `POST` with optimistic `version` / `409` / delete on empty) -> real Postgres integration tests.
+  1. Human reviews `m2-walkthrough.md` and approves M2 (optionally runs `test:integration` against Docker/Postgres or relies on CI `postgres:17-alpine`).
+  2. Start **M3 (Sync and autosave)**: Designer & Architect handoffs -> `PollingSync` (`SyncStrategy`) debounced POST + `beforeunload`/`visibilitychange` flush + visible-tab conditional polling -> non-destructive conflict notice + offline backoff -> Playwright 2-tab E2E + `@axe-core/playwright` (`G3`/`G4`).
 
 ## Working Commands
 
-- `pnpm --offline -r test:coverage` — verified green (`@notebook/shared` 17/17 tests, 98.07% coverage; `@notebook/web` 5/5 tests, 95.41% coverage).
-- `pnpm --offline format:check` & `pnpm --offline lint` & `pnpm --offline -r typecheck` — verified green (0 errors).
-- `pnpm --offline -r build && pnpm --offline check:bundle` — verified green (`94,320 B` gzipped JS vs `122,880 B` G5 cap).
-- `pnpm --dir apps/web --offline preview` — verified in Chrome on `http://127.0.0.1:4173`.
-- `pnpm audit --audit-level=high` — verified in M0 (`No known vulnerabilities found`); re-run with `BypassSandbox: true` after package additions.
+- `pnpm --offline -r test:coverage` — verified green (`@notebook/shared` 18/18 @ 98.21%, `@notebook/api` 17/17 @ 98.78%, `@notebook/web` 5/5 @ 95.41%).
+- `pnpm --offline format:check` & `pnpm --offline lint` & `pnpm --offline typecheck` — verified green (0 errors, 0 warnings).
+- `pnpm --offline -r build && pnpm --offline check:bundle` — verified green (`95,332 B` gzipped JS vs `122,880 B` G5 cap).
+- `pnpm audit --audit-level=high` — verified green (`No known vulnerabilities found`).
+- `pnpm --offline --filter @notebook/api test:integration` — requires `DATABASE_URL` pointing to real PostgreSQL (Docker/Postgres not installed locally on Windows).
 
 ## Conventions That Are Easy to Forget
 
@@ -31,22 +31,21 @@
 - All pad content and paths must be rendered strictly as text (no `dangerouslySetInnerHTML`, no `fs` path joining from user input).
 - Every `references/` doc must carry `Source URL(s)`, `Retrieval date`, `Library / Spec version`, and `Verified` header lines.
 - Use `SubmitEvent<HTMLFormElement>` instead of deprecated `FormEvent` with `@types/react@19.3.4`.
+- Store/compare exact integer `updated_at_ms BIGINT` for conditional polling (`ADR-011`) and convert `pg` `BIGINT` string returns via `Number(...)`.
 
 ## Gotchas
 
-- **PostgreSQL `LIKE` with `_`**: `_` is a valid path character AND a single-char `LIKE` wildcard; always escape `\`, `%`, `_` (`ESCAPE '\'`) or use `starts_with()` with a `text_pattern_ops` index (see `ADR-003`).
+- **PostgreSQL `LIKE` with `_`**: `_` is a valid path character AND a single-char `LIKE` wildcard; always escape `\`, `%`, `_` (`ESCAPE '\'`) or use `starts_with()` with `text_pattern_ops` (`ADR-003`).
 - **Trailing/repeated slashes & case**: `/MyPad//` normalizes to `mypad` (`ADR-004`). Reserved prefixes (`api`, `ws`, `raw`, `export`, `assets`, `robots.txt`, `favicon.ico`) are rejected by `PathNormalizer`.
-- **Polling payload**: Conditional `GET` with `lastUpdate` must return `{ changed: false }` **without** resending `body` when unchanged (`ADR-002`).
+- **Polling payload**: Conditional `GET` with `lastUpdate` returns `{ changed: false }` **without** resending `body` when unchanged (and when `lastUpdate === 0` on absent pads).
 - **Empty pads & lazy provisioning**: Do not insert a DB row when visiting an empty pad; saving empty text deletes the row.
-- **pnpm v12 offline sandbox**: Running `pnpm -r` or `pnpm --filter` inside the no-network sandbox stalls trying to verify lockfile/supply-chain metadata unless `--offline` is passed; `pmOnFail: ignore` in `pnpm-workspace.yaml` handles `packageManager` checks.
-- **ESLint `projectService` & config files**: `apps/web/vite.config.ts` and `packages/shared/vitest.config.ts` require dedicated `tsconfig.node.json` files referenced in `eslint.config.mjs` so `strictTypeChecked` rules (`strictNullChecks`) work properly.
-- **jsdom `replaceState('///')`**: `window.history.replaceState` treats `'///'` as an invalid protocol-relative URL in jsdom; test `'///'` normalization via `classifyRoute('///')` directly.
-- **Missing external spec & local binaries**: `references/dontpad-behavior.md` is `Verified: partial`; `docker` and `gitleaks` are not currently installed on Windows `PATH` (`docker` is needed starting in M2).
+- **pnpm v12 offline sandbox & build scripts**: Pass `--offline` inside the no-network sandbox; `allowBuilds: { esbuild: true }` in `pnpm-workspace.yaml` permits `tsx` / `esbuild` builds; root `typecheck` compiles `packages/shared` first so `apps/api` sees updated `.d.ts` declarations.
+- **Missing local binaries**: `docker`, `psql`, and `gitleaks` are absent on Windows `PATH`; real Postgres integration tests run in CI (`postgres:17-alpine`) until Docker/Postgres is installed locally.
 
 ## Open Questions for the Human
 
-1. **Docker / PostgreSQL (needed for M2)**: How should PostgreSQL run locally on Windows for M2 integration tests (install Docker Desktop or local PostgreSQL)?
-2. **gitleaks CLI**: Will `gitleaks` be installed locally on Windows for `pnpm secrets:check`, or run only in CI (`gitleaks/gitleaks-action@v3`)?
+1. **Docker / PostgreSQL**: Will Docker Desktop or local PostgreSQL 17 be installed on Windows before M3 Playwright multi-tab E2E (`M3` tests full browser <-> Fastify <-> Postgres)?
+2. **gitleaks CLI**: Will `gitleaks` be installed locally on Windows, or run only in CI (`gitleaks/gitleaks-action@v3`)?
 3. **Hosting target (before M6)**: Confirm target platform (e.g., container host + managed Postgres + Cloudflare).
 
 ## Glossary

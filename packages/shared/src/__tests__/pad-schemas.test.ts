@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ApiErrorResponseSchema,
   GetPadQuerySchema,
+  HealthResponseSchema,
   MAX_BODY_BYTES,
   NormalizedPathSchema,
+  PadReadResultSchema,
+  PadSaveResultSchema,
   SavePadBodySchema,
 } from '../index.js';
 
@@ -57,5 +61,44 @@ describe('SavePadBodySchema', () => {
     expect(SavePadBodySchema.safeParse({ body: 'ok', baseVersion: 0, unknown: true }).success).toBe(
       false,
     );
+  });
+});
+
+describe('API response schemas', () => {
+  it('validates PadReadResult, PadSaveResult, ApiErrorResponse, and HealthResponse', () => {
+    expect(
+      PadReadResultSchema.safeParse({ changed: false, version: 2, lastUpdate: 1700000000000 })
+        .success,
+    ).toBe(true);
+    expect(
+      PadReadResultSchema.safeParse({
+        changed: true,
+        body: 'hi',
+        version: 2,
+        lastUpdate: 1700000000000,
+      }).success,
+    ).toBe(true);
+    expect(
+      PadSaveResultSchema.safeParse({
+        status: 'saved',
+        deleted: false,
+        version: 1,
+        lastUpdate: 1700000000000,
+      }).success,
+    ).toBe(true);
+    expect(
+      PadSaveResultSchema.safeParse({
+        status: 'conflict',
+        currentBody: 'server text',
+        currentVersion: 4,
+        lastUpdate: 1700000000000,
+      }).success,
+    ).toBe(true);
+    expect(
+      ApiErrorResponseSchema.safeParse({
+        error: { code: 'RESERVED_PREFIX', message: 'Reserved' },
+      }).success,
+    ).toBe(true);
+    expect(HealthResponseSchema.safeParse({ ok: true }).success).toBe(true);
   });
 });

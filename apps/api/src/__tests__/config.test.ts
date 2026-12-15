@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from '../config.js';
+
+describe('loadConfig', () => {
+  it('parses valid defaults and explicit overrides', () => {
+    const config = loadConfig({
+      DATABASE_URL: 'postgresql://user:pass@127.0.0.1:5432/notebook_dev',
+    });
+    expect(config.nodeEnv).toBe('development');
+    expect(config.host).toBe('127.0.0.1');
+    expect(config.port).toBe(3000);
+    expect(config.logLevel).toBe('info');
+    expect(config.databaseUrl).toBe('postgresql://user:pass@127.0.0.1:5432/notebook_dev');
+    expect(config.webDistDir).toContain('dist');
+
+    const custom = loadConfig({
+      NODE_ENV: 'production',
+      HOST: '0.0.0.0',
+      PORT: '8080',
+      LOG_LEVEL: 'warn',
+      DATABASE_URL: 'postgresql://user:pass@db:5432/notebook',
+      WEB_DIST_DIR: '/app/web/dist',
+    });
+    expect(custom).toEqual({
+      nodeEnv: 'production',
+      host: '0.0.0.0',
+      port: 8080,
+      logLevel: 'warn',
+      databaseUrl: 'postgresql://user:pass@db:5432/notebook',
+      webDistDir: '/app/web/dist',
+    });
+  });
+
+  it('throws clear error when DATABASE_URL is missing or PORT is invalid', () => {
+    expect(() => loadConfig({})).toThrow(/Invalid API environment configuration/i);
+    expect(() => loadConfig({ DATABASE_URL: 'pg://ok', PORT: '99999' })).toThrow(
+      /Invalid API environment configuration/i,
+    );
+  });
+});

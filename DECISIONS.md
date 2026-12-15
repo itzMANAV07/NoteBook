@@ -94,6 +94,24 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
 - **Alternatives considered**: Allowing `""` as a stored pad path (breaks `parent_path` distinction between root-level pads and the root itself).
 - **Consequences**: Clean separation between root landing UI and valid stored pad keys, with zero ambiguity across `apps/web`, `apps/api`, and `packages/shared`.
 
+## ADR-011 Store exact epoch millisecond `updated_at_ms` alongside `updated_at TIMESTAMPTZ`
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: Sync v1 conditional polling passes `lastUpdate` (integer epoch milliseconds) to avoid resending unchanged pad bodies (`GET /api/pads/*?lastUpdate=...`). Deriving epoch milliseconds dynamically from PostgreSQL `TIMESTAMPTZ` can introduce microsecond truncation or rounding mismatches against JavaScript integer timestamps.
+- **Decision**: Store `updated_at_ms BIGINT NOT NULL` (from injected `Clock.nowMs()`) alongside `updated_at TIMESTAMPTZ NOT NULL` on the `pads` table, returning and comparing exact integer `updated_at_ms` values.
+- **Alternatives considered**: Converting `TIMESTAMPTZ` with `EXTRACT(EPOCH FROM updated_at) * 1000` on every read (risks floating-point rounding drift and spurious `changed: true` polls).
+- **Consequences**: Exact integer conditional polling (`changed: false` reliably omits `body`) and deterministic `Clock` injection in unit tests.
+
+## ADR-012 Conditional `413` on oversized JSON body + `apps/api` dependency injection boundary
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: `SavePadBodySchema` checks UTF-8 byte length of `body <= 524,288` (`512 KB`), while Fastify parses JSON payloads and unit tests must run rapidly even when PostgreSQL is separated into integration tests.
+- **Decision**: Wrap Fastify in `buildApp({ padRepo, clock, webDistDir })` so route/service unit tests inject a mock/in-memory `PadRepository` via `fastify.inject()`, while `PostgresPadRepository` runs dedicated integration tests against real PostgreSQL. Fastify `bodyLimit` caps total HTTP JSON envelope at `540,672` bytes (`512 KB + 16 KB` overhead) and Zod enforces exact `524,288` UTF-8 bytes on `body`, mapping both to HTTP `413`.
+- **Alternatives considered**: Coupling routes directly to a module-level `pg.Pool` singleton (breaks unit testability and violates Dependency Inversion).
+- **Consequences**: Fast, isolated route/service tests and clean separation from PostgreSQL integration tests.
+
 ---
 
 ## Iteration Log
@@ -119,3 +137,14 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
   4. `window.history.replaceState(null, '', '///')` throws `SecurityError` in jsdom because `///` parses as a protocol-relative URL; root-slash normalization is tested directly via `classifyRoute('///')`.
   5. QA browser run caught a `404` for `/favicon.ico` on initial load.
 - **What changed**: Added `tsconfig.node.json` configs + `@types/node@26.6.12` (audited), switched form handlers to `SubmitEvent<HTMLFormElement>`, added inline SVG `<link rel="icon">` data URI to `apps/web/index.html`, and added `scripts/check-bundle-size.mjs` (`94,320 B` gzipped vs `122,880 B` G5 cap).
+
+### 2026-12-15 — M2 Postgres and REST
+
+- **What was tried**: Implemented `@notebook/api` (Fastify 5, `@fastify/static@11`, `pg@8`, forward-only `001_create_pads.sql` migration, `PostgresPadRepository`, `PadService`, single-origin SPA fallback, and `g1-postgres-integration` CI service container).
+- **What failed / surprised**:
+  1. `pnpm install` blocked `esbuild@0.28.2` (`tsx` dependency) with `ERR_PNPM_IGNORED_BUILDS` until `allowBuilds: { esbuild: true }` was added to `pnpm-workspace.yaml`.
+  2. Root `typecheck` needed `tsc -p packages/shared/tsconfig.json` before `pnpm -r typecheck` so `apps/api` sees updated `packages/shared/dist` declarations.
+  3. Passing union `readonly string[]` logger config into `Fastify(...)` selected Fastify's `Http2SecureServer` overload; typing `BuildAppOptions['logger']` as `FastifyServerOptions['logger']` resolved standard `http.Server` typing cleanly.
+  4. `@typescript-eslint/no-duplicate-type-constituents` forbids `| undefined` on optional function parameters (`lastUpdate?: number`) while object properties still require `| undefined` under `exactOptionalPropertyTypes: true`.
+  5. Real PostgreSQL integration tests cannot execute locally because neither `docker` nor `psql` is installed on Windows; `afterAll` was hardened so missing `DATABASE_URL` exits with one clean message instead of a secondary `pool.end()` TypeError.
+- **What changed**: Audited and installed `fastify@5.12.9`, `@fastify/static@11.0.0`, `pg@8.23.1`, `@types/pg@8.23.1`, `tsx@4.23.16`, and `zod@4.6.7` in `apps/api`; achieved `98.78%` line coverage across `apps/api` unit/route tests and wired `postgres:17-alpine` in `.github/workflows/ci.yml`.

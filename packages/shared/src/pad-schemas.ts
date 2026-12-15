@@ -43,5 +43,47 @@ export const SavePadBodySchema = z.strictObject({
     .nonnegative({ error: 'baseVersion must be non-negative.' }),
 });
 
+export const PadReadResultSchema = z.discriminatedUnion('changed', [
+  z.strictObject({
+    changed: z.literal(false),
+    version: z.number().int().nonnegative(),
+    lastUpdate: z.number().int().nonnegative(),
+  }),
+  z.strictObject({
+    changed: z.literal(true),
+    body: z.string(),
+    version: z.number().int().nonnegative(),
+    lastUpdate: z.number().int().nonnegative(),
+  }),
+]);
+
+export const PadSaveResultSchema = z.discriminatedUnion('status', [
+  z.strictObject({
+    status: z.literal('saved'),
+    deleted: z.boolean(),
+    version: z.number().int().nonnegative(),
+    lastUpdate: z.number().int().nonnegative(),
+  }),
+  z.strictObject({
+    status: z.literal('conflict'),
+    currentBody: z.string(),
+    currentVersion: z.number().int().nonnegative(),
+    lastUpdate: z.number().int().nonnegative(),
+  }),
+]);
+
+export const ApiErrorResponseSchema = z.strictObject({
+  error: z.strictObject({
+    code: z.string().min(1),
+    message: z.string().min(1),
+  }),
+});
+
+export const HealthResponseSchema = z.strictObject({
+  ok: z.literal(true),
+});
+
 export type GetPadQuery = z.infer<typeof GetPadQuerySchema>;
 export type SavePadBody = z.infer<typeof SavePadBodySchema>;
+export type ApiErrorResponse = z.infer<typeof ApiErrorResponseSchema>;
+export type HealthResponse = z.infer<typeof HealthResponseSchema>;

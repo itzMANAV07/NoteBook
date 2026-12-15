@@ -7,3 +7,6 @@ minimumReleaseAgeExclude:
   - '@types/react@19.3.4'
 
 pmOnFail: ignore
+
+allowBuilds:
+  esbuild: true

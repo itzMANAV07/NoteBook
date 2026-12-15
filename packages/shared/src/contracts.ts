@@ -27,7 +27,12 @@ export interface PadReader {
 }
 
 export interface PadWriter {
-  savePad(path: string, body: string, baseVersion: number): Promise<PadSaveResult>;
+  savePad(
+    path: string,
+    parentPath: string,
+    body: string,
+    baseVersion: number,
+  ): Promise<PadSaveResult>;
 }
 
 export interface PadRepository extends PadReader, PadWriter {
@@ -60,7 +65,11 @@ export interface SyncConflictInfo {
 }
 
 export type SyncEvent =
-  | { readonly type: 'status'; readonly status: SyncStatus; readonly message?: string }
+  | {
+      readonly type: 'status';
+      readonly status: SyncStatus;
+      readonly message?: string | undefined;
+    }
   | {
       readonly type: 'remote_update';
       readonly body: string;
