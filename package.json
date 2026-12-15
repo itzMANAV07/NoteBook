@@ -12,6 +12,7 @@
     "dev": "pnpm -r --parallel dev",
     "build": "pnpm -r --if-present build",
     "check:bundle": "node scripts/check-bundle-size.mjs",
+    "smoke": "node scripts/smoke-test.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",

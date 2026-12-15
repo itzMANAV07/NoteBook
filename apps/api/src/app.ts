@@ -19,6 +19,7 @@ import { registerHealthRoutes } from './routes/health-routes.js';
 import { registerPadRoutes } from './routes/pad-routes.js';
 import { AbuseReportService } from './services/abuse-report-service.js';
 import { ExportService } from './services/export-service.js';
+import { MetricsRegistry } from './services/metrics.js';
 import { PadService } from './services/pad-service.js';
 import { RateLimiter } from './services/rate-limiter.js';
 
@@ -26,6 +27,9 @@ export interface BuildAppOptions {
   readonly padRepo: PadRepository;
   readonly abuseRepo?: AbuseReportRepository | undefined;
   readonly rateLimiter?: RateLimiter | undefined;
+  readonly metrics?: MetricsRegistry | undefined;
+  readonly metricsToken?: string | undefined;
+  readonly readinessCheck?: (() => Promise<boolean>) | undefined;
   readonly abuseIpSalt?: string | undefined;
   readonly trustProxy?: boolean | undefined;
   readonly enableHsts?: boolean | undefined;
@@ -67,9 +71,15 @@ function isFastifyError(error: unknown): error is FastifyError {
 }
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
+  const metrics = options.metrics ?? new MetricsRegistry();
   const app = Fastify({
     logger: options.logger ?? false,
     trustProxy: options.trustProxy ?? false,
+  });
+
+  app.addHook('onResponse', (request, reply, done) => {
+    metrics.recordHttpRequest(request.method, reply.statusCode);
+    done();
   });
 
   app.addHook('onSend', (request, reply, payload, done) => {
@@ -113,6 +123,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     }
 
     request.log.error({ err: error }, 'Unhandled server error');
+    metrics.recordError();
     return reply.status(500).send({
       error: {
         code: 'INTERNAL_ERROR',
@@ -135,10 +146,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const exportService = new ExportService(options.padRepo);
   const abuseService = new AbuseReportService(abuseRepo, options.abuseIpSalt);
 
-  registerHealthRoutes(app);
-  registerPadRoutes(app, padService, rateLimiter);
-  registerExportRoutes(app, exportService, rateLimiter);
-  registerAbuseRoutes(app, abuseService, rateLimiter);
+  registerHealthRoutes(app, {
+    readinessCheck: options.readinessCheck,
+    metrics,
+    metricsToken: options.metricsToken,
+  });
+  registerPadRoutes(app, padService, rateLimiter, metrics);
+  registerExportRoutes(app, exportService, rateLimiter, metrics);
+  registerAbuseRoutes(app, abuseService, rateLimiter, metrics);
 
   const webDistDir = options.webDistDir;
   const hasWebDist =

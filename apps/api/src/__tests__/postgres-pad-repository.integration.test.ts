@@ -205,5 +205,17 @@ describe('PostgresPadRepository (real PostgreSQL integration)', () => {
       reporterHash: '0'.repeat(64),
     });
     expect(receipt.id).toBe('1');
+
+    // Explicit targetVersion preservation for coalesced M6 multi-write flushes
+    const coalescedInsert = await repo.savePad('coalesce_pg', '', 'v4_batch', 0, 4);
+    expect(coalescedInsert.status).toBe('saved');
+    if (coalescedInsert.status === 'saved') {
+      expect(coalescedInsert.version).toBe(4);
+    }
+    const coalescedUpdate = await repo.savePad('coalesce_pg', '', 'v9_batch', 4, 9);
+    expect(coalescedUpdate.status).toBe('saved');
+    if (coalescedUpdate.status === 'saved') {
+      expect(coalescedUpdate.version).toBe(9);
+    }
   });
 });

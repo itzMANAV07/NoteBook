@@ -163,6 +163,24 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
 - **Alternatives considered**: Storing raw IP addresses in `abuse_reports`; full-table `DELETE` sweeps without an index on `updated_at_ms`; allowing `unsafe-inline` styles in CSP.
 - **Consequences**: Complete OWASP A01–A10 hardening, automated cleanup safe at large scale, and clean `semgrep/semgrep` + security suite CI verification.
 
+## ADR-018 Version-preserving Redis write coalescing (`CoalescingPadRepository`)
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: Milestone M6 requires Redis write coalescing (flushing dirty pads to PostgreSQL every 3–5 s and on shutdown/disconnect) without breaking `409 Conflict` optimistic concurrency, `/raw` or `/export/*.zip` read consistency, or monotonic Postgres versions.
+- **Decision**: Wrap `PostgresPadRepository` in a `CoalescingPadRepository` decorator backed by `WriteBufferStore` (`RedisWriteBufferStore` via `ioredis`), add optional `targetVersion` parameter on `PadWriter.savePad` so N coalesced edits (`v3 -> v4 -> v5 -> v6`) persist atomically in a single SQL `UPDATE`/`INSERT` while still checking `WHERE version = flushBaseVersion`, serve buffered updates on `getPad`/`listSubpages`/`listSubtree`, and flush all dirty pads synchronously before `app.close()` completes.
+- **Alternatives considered**: Blindly incrementing Postgres version `+1` regardless of buffered intermediate edits (would desync client/server `version` tokens and trigger spurious `409`s); read-behind only from Postgres (would show stale content on second tabs during the 4 s buffer window).
+- **Consequences**: Identical `PadRepository` contract (`LSP`), drastic PostgreSQL write amplification reduction under active typing, instant client feedback, and zero lost edits on graceful shutdown.
+
+## ADR-019 Multi-stage containerization, pre-start migrations, Prometheus metrics, and gated production rollout
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: Production deployment (`M6` / `G6`) requires reproducible non-root containers, Trivy CVE gating, automated staging smoke tests, structured error/abuse spike monitoring, documented Cloudflare edge configuration, backup/restore drills, and safe zero-downtime rollbacks.
+- **Decision**: Build a multi-stage `node:22-alpine` `Dockerfile` (`pnpm --filter @notebook/api deploy --prod` + built SPA), pair it with `nginx:1.30-alpine` (`deploy/nginx/notebook.conf`), run forward-only migrations prior to `api` boot (`docker-compose.prod.yml`), expose Prometheus counters on `GET /api/metrics` + DB/Redis-aware readiness on `GET /api/health`, run `aquasecurity/trivy-action@v0.36.0` + `scripts/smoke-test.mjs` in CI (`g6-docker-and-trivy`), and enforce GitHub Environment approval before production promotion (`deploy.yml`).
+- **Alternatives considered**: Auto-deploying `main` directly to production without manual gate (prohibited by `PLAN.md` §13 & `WORKFLOWS.md` §4); running migrations lazily inside request handlers.
+- **Consequences**: Verifiable immutable image artifacts, backward-compatible `001`/`002` migrations supporting n/n-1 image rollbacks (`docs/RUNBOOK.md`), and full release-checklist traceability.
+
 ---
 
 ## Iteration Log
@@ -227,3 +245,12 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
   1. Legacy `returntocorp/semgrep-action@v1` is deprecated in favor of the official `semgrep/semgrep` container CLI (`semgrep scan --config p/owasp-top-ten --config p/typescript --error`).
   2. Four inline React `style={{ marginTop: ... }}` props remained in `RootLanding.tsx` & `SubpagesSidebar.tsx`; replaced with CSS token classes so strict `style-src 'self'` produces zero browser CSP warnings.
 - **What changed**: Recorded `ADR-016` and `ADR-017`; updated `docs/SKILLS_MCP_AUDIT.md`, `docs/handoffs/m5-qa-report.md`, and `MEMORY.md`; verified `81` unit tests (`RateLimiter` `95.23%` lines), `8/8` Playwright E2E + axe tests, and `99,045 B` gzipped JS (`<= 122,880 B`).
+
+### 2026-12-15 — M6 Deploy & scale
+
+- **What was tried**: Implemented version-preserving `CoalescingPadRepository` decorator (`WriteBufferStore`, `RedisWriteBufferStore` with atomic Lua `DELETE_IF_VERSION_LUA`, `InMemoryWriteBufferStore`, 4 s flush timer + graceful shutdown `close()`, optional `targetVersion` on `PadWriter.savePad` / `PostgresPadRepository`), `MetricsRegistry` (`/api/metrics` Prometheus text format + CIDR/bearer gating + DB/Redis readiness on `/api/health`), multi-stage non-root `node:22-alpine` `Dockerfile`, `.dockerignore`, `docker-compose.prod.yml` (`nginx:1.30-alpine`, `migrate`, `api`, `postgres:17-alpine`, `redis:7.4-alpine`), `scripts/smoke-test.mjs`, `deploy/monitoring/alerts.yml`, CI `g6-docker-and-trivy` (`aquasecurity/trivy-action@v0.36.0`), `.github/workflows/deploy.yml` (staging -> manual approval `production` gate), `docs/CLOUDFLARE.md`, `docs/RUNBOOK.md`, `docs/handoffs/m6-rollback-rehearsal.md`, and `docs/handoffs/m6-qa-report.md`.
+- **What failed / surprised**:
+  1. Strict `no-unsafe-argument` ESLint flagged `vi.fn(...)` callback parameters in `coalescing-pad-repository.test.ts` until typed via `vi.fn<RedisWriteBufferClient['...']>`.
+  2. ESLint `no-undef` flagged global `fetch` inside plain ESM `scripts/smoke-test.mjs` until `/* global fetch */` was declared.
+  3. Rebuilt live local preview (`local-preview-server.mjs`) wraps `CoalescingPadRepository` + `InMemoryWriteBufferStore` + `MetricsRegistry`, confirmed live via `scripts/smoke-test.mjs` and `/api/metrics`.
+- **What changed**: Completed M6 across all workspaces with `85/85` unit tests (`98.33%` shared, `96.56%` web, `93.50%` api lines), `8/8` Playwright E2E/axe tests, `99,045 B` gzipped JS (`<= 122,880 B`), clean `pnpm audit --audit-level=high`, and updated `docs/handoffs/m6-qa-report.md` and `MEMORY.md`.

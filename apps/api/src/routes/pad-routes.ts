@@ -6,6 +6,7 @@ import {
   SavePadBodySchema,
   getUtf8ByteLength,
 } from '@notebook/shared';
+import type { MetricsRegistry } from '../services/metrics.js';
 import type { PadService } from '../services/pad-service.js';
 import { enforceRateLimit, type RateLimiter } from '../services/rate-limiter.js';
 
@@ -23,10 +24,11 @@ export function registerPadRoutes(
   app: FastifyInstance,
   padService: PadService,
   rateLimiter?: RateLimiter,
+  metrics?: MetricsRegistry,
 ): void {
   app.get('/api/pads/*', async (request, reply) => {
     if (rateLimiter !== undefined) {
-      const allowed = await enforceRateLimit(request, reply, rateLimiter, 'read');
+      const allowed = await enforceRateLimit(request, reply, rateLimiter, 'read', metrics);
       if (!allowed) {
         return;
       }
@@ -60,7 +62,7 @@ export function registerPadRoutes(
 
   app.get('/api/subpages/*', async (request, reply) => {
     if (rateLimiter !== undefined) {
-      const allowed = await enforceRateLimit(request, reply, rateLimiter, 'read');
+      const allowed = await enforceRateLimit(request, reply, rateLimiter, 'read', metrics);
       if (!allowed) {
         return;
       }
@@ -84,7 +86,7 @@ export function registerPadRoutes(
 
   app.post('/api/pads/*', { bodyLimit: MAX_JSON_ENVELOPE_BYTES }, async (request, reply) => {
     if (rateLimiter !== undefined) {
-      const allowed = await enforceRateLimit(request, reply, rateLimiter, 'write');
+      const allowed = await enforceRateLimit(request, reply, rateLimiter, 'write', metrics);
       if (!allowed) {
         return;
       }
@@ -131,9 +133,11 @@ export function registerPadRoutes(
     }
 
     if (result.value.status === 'conflict') {
+      metrics?.recordPadConflict();
       return reply.status(409).send(result.value);
     }
 
+    metrics?.recordPadSave();
     return reply.status(200).send(result.value);
   });
 }

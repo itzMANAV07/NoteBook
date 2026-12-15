@@ -246,6 +246,22 @@ describe('PostgresPadRepository unit behavior', () => {
     expect(pruneCalls.at(0)?.sql).toContain('DELETE FROM pads');
     expect(pruneCalls.at(0)?.values).toEqual([1_600_000_000_000, 500]);
 
+    const { pool: coalescePool, calls: coalesceCalls } = createFakePool((sql) => {
+      if (sql.includes('UPDATE pads')) {
+        return { rows: [{ version: 6, updated_at_ms: '1700000000123' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const coalesceRepo = new PostgresPadRepository(coalescePool, createFakeClock());
+    expect(await coalesceRepo.savePad('a/b', 'a', 'coalesced', 2, 6)).toEqual({
+      status: 'saved',
+      deleted: false,
+      version: 6,
+      lastUpdate: 1700000000123,
+    });
+    const updateCall = coalesceCalls.find((c) => c.sql.includes('UPDATE pads'));
+    expect(updateCall?.values).toEqual(['a/b', 'coalesced', 2, 1_700_000_000_123, 6]);
+
     const { pool: badTsPool } = createFakePool(() => ({
       rows: [{ path: 'bad', body: 'hi', version: 1, updated_at_ms: '-5' }],
       rowCount: 1,

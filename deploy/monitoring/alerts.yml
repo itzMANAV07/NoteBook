@@ -1,0 +1,59 @@
+groups:
+  - name: notebook.rules
+    rules:
+      - alert: NoteBookApiDown
+        expr: up{job="notebook-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: NoteBook API target is down
+          description: Prometheus scrape for {{ $labels.instance }} failed for more than 1 minute.
+
+      - alert: NoteBookHigh5xxRate
+        expr: >
+          sum(rate(notebook_http_requests_total{status_class="5xx"}[5m]))
+          / clamp_min(sum(rate(notebook_http_requests_total[5m])), 1)
+          > 0.02
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Elevated 5xx HTTP error rate on NoteBook API
+          description: 5xx error ratio exceeded 2% over the last 5 minutes.
+
+      - alert: NoteBookErrorsSpike
+        expr: increase(notebook_errors_total[5m]) > 10
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: NoteBook unhandled backend error spike
+          description: More than 10 backend errors occurred in the last 5 minutes.
+
+      - alert: NoteBookRateLimitAbuseSurge
+        expr: sum(rate(notebook_rate_limit_blocks_total[5m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Sustained rate-limit blocks (possible abuse flood)
+          description: Rate limiter is dropping more than 5 requests/sec across buckets.
+
+      - alert: NoteBookAbuseReportSpike
+        expr: increase(notebook_abuse_reports_total[15m]) >= 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Spike in user abuse reports
+          description: 5 or more abuse reports were submitted in the last 15 minutes; review reports table.
+
+      - alert: NoteBookCoalescerFlushErrors
+        expr: increase(notebook_coalesced_flush_errors_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Redis-to-Postgres coalescer flush failures detected
+          description: Check DB health immediately and follow docs/RUNBOOK.md (consider COALESCE_ENABLED=false bypass if DB pressure persists).

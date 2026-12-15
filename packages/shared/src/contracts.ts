@@ -38,7 +38,29 @@ export interface PadWriter {
     parentPath: string,
     body: string,
     baseVersion: number,
+    targetVersion?: number,
   ): Promise<PadSaveResult>;
+}
+
+export interface BufferedPadWrite {
+  readonly path: string;
+  readonly parentPath: string;
+  readonly body: string;
+  readonly flushBaseVersion: number;
+  readonly version: number;
+  readonly lastUpdate: number;
+  readonly deleted: boolean;
+}
+
+export interface WriteBufferStore {
+  get(path: string): Promise<BufferedPadWrite | undefined>;
+  set(entry: BufferedPadWrite): Promise<void>;
+  getAll(): Promise<readonly BufferedPadWrite[]>;
+  deleteIfVersion(
+    path: string,
+    expectedVersion: number,
+    expectedLastUpdate: number,
+  ): Promise<boolean>;
 }
 
 export type PadRepository = PadReader & PadWriter;

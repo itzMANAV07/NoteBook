@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Clock, RateLimitDecision, RateLimitStore } from '@notebook/shared';
+import type { MetricsRegistry } from './metrics.js';
 
 export type RateLimitBucket = 'write' | 'zip' | 'abuse' | 'read';
 
@@ -74,6 +75,7 @@ export async function enforceRateLimit(
   reply: FastifyReply,
   rateLimiter: RateLimiter,
   bucket: RateLimitBucket,
+  metrics?: MetricsRegistry,
 ): Promise<boolean> {
   const result = await rateLimiter.check(bucket, request.ip);
   void reply.header('X-RateLimit-Limit', String(result.limit));
@@ -81,6 +83,7 @@ export async function enforceRateLimit(
   void reply.header('X-RateLimit-Reset', String(Math.ceil(result.resetAtMs / 1_000)));
 
   if (!result.allowed) {
+    metrics?.recordRateLimitBlock(bucket);
     void reply.header('Retry-After', String(result.retryAfterSeconds));
     await reply.status(429).send({
       error: {

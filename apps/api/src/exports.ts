@@ -1,9 +1,13 @@
 export { buildApp, type BuildAppOptions } from './app.js';
+export { CoalescingPadRepository } from './db/coalescing-pad-repository.js';
+export { InMemoryWriteBufferStore } from './db/in-memory-write-buffer-store.js';
 export { PostgresAbuseReportRepository } from './db/postgres-abuse-report-repository.js';
+export { RedisWriteBufferStore } from './db/redis-write-buffer-store.js';
 export { runMigrations } from './db/migrator.js';
 export { createPool } from './db/pool.js';
 export { PostgresPadRepository } from './db/postgres-pad-repository.js';
 export { InMemoryRateLimitStore } from './rate-limit/in-memory-rate-limit-store.js';
 export { RedisRateLimitStore } from './rate-limit/redis-rate-limit-store.js';
+export { MetricsRegistry } from './services/metrics.js';
 export { PadPruner } from './services/pad-pruner.js';
 export { RateLimiter } from './services/rate-limiter.js';

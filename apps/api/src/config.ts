@@ -13,6 +13,16 @@ const EnvSchema = z.object({
     .trim()
     .optional()
     .transform((value) => (value === undefined || value === '' ? undefined : value)),
+  COALESCE_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+  COALESCE_FLUSH_MS: z.coerce.number().int().min(1000).max(30_000).default(4000),
+  METRICS_TOKEN: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? undefined : value)),
   TRUST_PROXY: z
     .enum(['true', 'false'])
     .default('false')
@@ -33,6 +43,9 @@ export interface ApiConfig {
   readonly logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
   readonly databaseUrl: string;
   readonly redisUrl: string | undefined;
+  readonly coalesceEnabled: boolean;
+  readonly coalesceFlushMs: number;
+  readonly metricsToken: string | undefined;
   readonly trustProxy: boolean;
   readonly padTtlDays: number;
   readonly abuseIpSalt: string | undefined;
@@ -54,6 +67,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     logLevel: parsed.data.LOG_LEVEL,
     databaseUrl: parsed.data.DATABASE_URL,
     redisUrl: parsed.data.REDIS_URL,
+    coalesceEnabled: parsed.data.COALESCE_ENABLED,
+    coalesceFlushMs: parsed.data.COALESCE_FLUSH_MS,
+    metricsToken: parsed.data.METRICS_TOKEN,
     trustProxy: parsed.data.TRUST_PROXY,
     padTtlDays: parsed.data.PAD_TTL_DAYS,
     abuseIpSalt: parsed.data.ABUSE_IP_SALT,

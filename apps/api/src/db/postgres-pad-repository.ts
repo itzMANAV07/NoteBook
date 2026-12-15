@@ -75,6 +75,7 @@ export class PostgresPadRepository implements PadRepository, PadRetentionStore {
     parentPath: string,
     body: string,
     baseVersion: number,
+    targetVersion?: number,
   ): Promise<PadSaveResult> {
     return withTransaction(this.pool, async (client) => {
       if (body === '') {
@@ -82,14 +83,18 @@ export class PostgresPadRepository implements PadRepository, PadRetentionStore {
       }
 
       const nowMs = this.clock.nowMs();
+      const nextVersion =
+        targetVersion !== undefined && Number.isInteger(targetVersion) && targetVersion >= 1
+          ? targetVersion
+          : baseVersion + 1;
 
       if (baseVersion === 0) {
         const inserted = await client.query<{ version: number; updated_at_ms: string | number }>(
           `INSERT INTO pads (path, parent_path, body, version, created_at, updated_at, updated_at_ms)
-           VALUES ($1, $2, $3, 1, to_timestamp($4 / 1000.0), to_timestamp($4 / 1000.0), $4)
+           VALUES ($1, $2, $3, $5, to_timestamp($4 / 1000.0), to_timestamp($4 / 1000.0), $4)
            ON CONFLICT (path) DO NOTHING
            RETURNING version, updated_at_ms`,
-          [path, parentPath, body, nowMs],
+          [path, parentPath, body, nowMs, nextVersion],
         );
 
         const created = inserted.rows.at(0);
@@ -117,12 +122,12 @@ export class PostgresPadRepository implements PadRepository, PadRetentionStore {
       const updated = await client.query<{ version: number; updated_at_ms: string | number }>(
         `UPDATE pads
          SET body = $2,
-             version = version + 1,
+             version = $5,
              updated_at = to_timestamp($4 / 1000.0),
              updated_at_ms = $4
          WHERE path = $1 AND version = $3
          RETURNING version, updated_at_ms`,
-        [path, body, baseVersion, nowMs],
+        [path, body, baseVersion, nowMs, nextVersion],
       );
 
       const saved = updated.rows.at(0);
