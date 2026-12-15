@@ -7,6 +7,7 @@ import {
   getUtf8ByteLength,
 } from '@notebook/shared';
 import type { PadService } from '../services/pad-service.js';
+import { enforceRateLimit, type RateLimiter } from '../services/rate-limiter.js';
 
 const WildcardParamsSchema = z.object({
   '*': z.string(),
@@ -18,8 +19,19 @@ const RawBodyCheckSchema = z.object({
 
 const MAX_JSON_ENVELOPE_BYTES = MAX_BODY_BYTES + 16_384;
 
-export function registerPadRoutes(app: FastifyInstance, padService: PadService): void {
+export function registerPadRoutes(
+  app: FastifyInstance,
+  padService: PadService,
+  rateLimiter?: RateLimiter,
+): void {
   app.get('/api/pads/*', async (request, reply) => {
+    if (rateLimiter !== undefined) {
+      const allowed = await enforceRateLimit(request, reply, rateLimiter, 'read');
+      if (!allowed) {
+        return;
+      }
+    }
+
     const paramsResult = WildcardParamsSchema.safeParse(request.params);
     const rawPath = paramsResult.success ? paramsResult.data['*'] : '';
 
@@ -47,6 +59,13 @@ export function registerPadRoutes(app: FastifyInstance, padService: PadService):
   });
 
   app.get('/api/subpages/*', async (request, reply) => {
+    if (rateLimiter !== undefined) {
+      const allowed = await enforceRateLimit(request, reply, rateLimiter, 'read');
+      if (!allowed) {
+        return;
+      }
+    }
+
     const paramsResult = WildcardParamsSchema.safeParse(request.params);
     const rawParentPath = paramsResult.success ? paramsResult.data['*'] : '';
 
@@ -64,6 +83,13 @@ export function registerPadRoutes(app: FastifyInstance, padService: PadService):
   });
 
   app.post('/api/pads/*', { bodyLimit: MAX_JSON_ENVELOPE_BYTES }, async (request, reply) => {
+    if (rateLimiter !== undefined) {
+      const allowed = await enforceRateLimit(request, reply, rateLimiter, 'write');
+      if (!allowed) {
+        return;
+      }
+    }
+
     const paramsResult = WildcardParamsSchema.safeParse(request.params);
     const rawPath = paramsResult.success ? paramsResult.data['*'] : '';
 

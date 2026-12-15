@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Clock } from '@notebook/shared';
 import { runMigrations } from '../db/migrator.js';
 import { createPool } from '../db/pool.js';
+import { PostgresAbuseReportRepository } from '../db/postgres-abuse-report-repository.js';
 import { PostgresPadRepository } from '../db/postgres-pad-repository.js';
 import type { Pool } from 'pg';
 
@@ -173,5 +174,36 @@ describe('PostgresPadRepository (real PostgreSQL integration)', () => {
       { path: 'my_app/todo', body: 'todo' },
       { path: 'my_app/todo/item1', body: 'item1' },
     ]);
+  });
+
+  it('supports abuse report persistence and bounded TTL pad pruning in PostgreSQL', async () => {
+    if (pool === undefined) {
+      throw new Error('Pool not initialized');
+    }
+    await pool.query('TRUNCATE TABLE abuse_reports RESTART IDENTITY');
+
+    const repo = new PostgresPadRepository(pool, clock);
+    const first = await repo.savePad('old_pad', '', 'stale', 0);
+    if (first.status !== 'saved') {
+      throw new Error('Expected old_pad saved');
+    }
+    const fresh = await repo.savePad('fresh_pad', '', 'keep', 0);
+    if (fresh.status !== 'saved') {
+      throw new Error('Expected fresh_pad saved');
+    }
+
+    const deleted = await repo.pruneExpiredPads(fresh.lastUpdate, 100);
+    expect(deleted).toBe(1);
+    expect((await repo.getPad('old_pad')).version).toBe(0);
+    expect((await repo.getPad('fresh_pad')).version).toBe(1);
+
+    const abuseRepo = new PostgresAbuseReportRepository(pool);
+    const receipt = await abuseRepo.createReport({
+      padPath: 'fresh_pad',
+      reason: 'spam',
+      details: 'automated spam test',
+      reporterHash: '0'.repeat(64),
+    });
+    expect(receipt.id).toBe('1');
   });
 });

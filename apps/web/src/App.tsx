@@ -13,7 +13,11 @@ import { SaveStatusBadge } from './components/SaveStatusBadge.js';
 import { StatusBanner } from './components/StatusBanner.js';
 import { SubpagesSidebar } from './components/SubpagesSidebar.js';
 import { PollingSync } from './sync/polling-sync.js';
-import { FetchPadSyncTransport, type SubpageLoader } from './sync/transport.js';
+import {
+  FetchPadSyncTransport,
+  type AbuseReportSubmitter,
+  type SubpageLoader,
+} from './sync/transport.js';
 
 type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -42,9 +46,14 @@ function getThemeLabel(mode: ThemeMode): string {
 export interface AppProps {
   readonly syncStrategy?: SyncStrategy;
   readonly loadSubpages?: SubpageLoader;
+  readonly submitAbuseReport?: AbuseReportSubmitter;
 }
 
-export function App({ syncStrategy: injectedSync, loadSubpages }: AppProps = {}) {
+export function App({
+  syncStrategy: injectedSync,
+  loadSubpages,
+  submitAbuseReport,
+}: AppProps = {}) {
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const [themeMode, setThemeMode] = useState<ThemeMode>('system');
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => window.innerWidth >= 768);
@@ -223,6 +232,7 @@ export function App({ syncStrategy: injectedSync, loadSubpages }: AppProps = {})
             isOpen={isSidebarOpen}
             onNavigate={navigateTo}
             {...(loadSubpages !== undefined ? { loadSubpages } : {})}
+            {...(submitAbuseReport !== undefined ? { submitAbuseReport } : {})}
           />
         ) : null}
       </div>

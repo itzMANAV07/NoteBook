@@ -8,6 +8,21 @@ const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATABASE_URL: z.string().min(1, { error: 'DATABASE_URL is required.' }),
+  REDIS_URL: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? undefined : value)),
+  TRUST_PROXY: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  PAD_TTL_DAYS: z.coerce.number().int().min(0).max(3650).default(90),
+  ABUSE_IP_SALT: z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? undefined : value)),
+  ABUSE_CONTACT_EMAIL: z.string().trim().min(1).default('abuse@example.invalid'),
   WEB_DIST_DIR: z.string().optional(),
 });
 
@@ -17,6 +32,11 @@ export interface ApiConfig {
   readonly port: number;
   readonly logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
   readonly databaseUrl: string;
+  readonly redisUrl: string | undefined;
+  readonly trustProxy: boolean;
+  readonly padTtlDays: number;
+  readonly abuseIpSalt: string | undefined;
+  readonly abuseContactEmail: string;
   readonly webDistDir: string;
 }
 
@@ -33,6 +53,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     port: parsed.data.PORT,
     logLevel: parsed.data.LOG_LEVEL,
     databaseUrl: parsed.data.DATABASE_URL,
+    redisUrl: parsed.data.REDIS_URL,
+    trustProxy: parsed.data.TRUST_PROXY,
+    padTtlDays: parsed.data.PAD_TTL_DAYS,
+    abuseIpSalt: parsed.data.ABUSE_IP_SALT,
+    abuseContactEmail: parsed.data.ABUSE_CONTACT_EMAIL,
     webDistDir: parsed.data.WEB_DIST_DIR ?? resolve(import.meta.dirname, '../../web/dist'),
   };
 }

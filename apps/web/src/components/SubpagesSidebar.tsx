@@ -1,12 +1,18 @@
 import { useEffect, useState, type SubmitEvent } from 'react';
-import { normalizePath } from '@notebook/shared';
-import { fetchSubpages, type SubpageLoader } from '../sync/transport.js';
+import { AbuseReportReasonSchema, normalizePath, type AbuseReportReason } from '@notebook/shared';
+import {
+  fetchSubpages,
+  postAbuseReport,
+  type AbuseReportSubmitter,
+  type SubpageLoader,
+} from '../sync/transport.js';
 
 export interface SubpagesSidebarProps {
   readonly currentPath: string;
   readonly isOpen: boolean;
   readonly onNavigate: (pathname: string) => void;
   readonly loadSubpages?: SubpageLoader;
+  readonly submitAbuseReport?: AbuseReportSubmitter;
 }
 
 export function SubpagesSidebar({
@@ -14,6 +20,7 @@ export function SubpagesSidebar({
   isOpen,
   onNavigate,
   loadSubpages,
+  submitAbuseReport,
 }: SubpagesSidebarProps) {
   const [subpageName, setSubpageName] = useState('');
   const [subpageError, setSubpageError] = useState<string | null>(null);
@@ -21,8 +28,14 @@ export function SubpagesSidebar({
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [reportReason, setReportReason] = useState<AbuseReportReason>('illegal_content');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportStatus, setReportStatus] = useState<string | null>(null);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
 
   const loader = loadSubpages ?? fetchSubpages;
+  const reporter = submitAbuseReport ?? postAbuseReport;
 
   useEffect(() => {
     let cancelled = false;
@@ -77,6 +90,26 @@ export function SubpagesSidebar({
     onNavigate(`/${normalized.value.path}`);
   }
 
+  async function handleAbuseSubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setReportError(null);
+    setReportStatus(null);
+    setIsSubmittingReport(true);
+    try {
+      const receipt = await reporter({
+        padPath: currentPath,
+        reason: reportReason,
+        details: reportDetails.trim(),
+      });
+      setReportDetails('');
+      setReportStatus(`Abuse report received (ref #${receipt.id}).`);
+    } catch (error) {
+      setReportError(error instanceof Error ? error.message : 'Could not submit report.');
+    } finally {
+      setIsSubmittingReport(false);
+    }
+  }
+
   const leafSlug = currentPath.slice(currentPath.lastIndexOf('/') + 1);
 
   return (
@@ -119,17 +152,13 @@ export function SubpagesSidebar({
         </form>
 
         {loadFailed ? (
-          <p className="sidebar-muted" role="status" style={{ marginTop: '0.75rem' }}>
+          <p className="sidebar-muted sidebar-note" role="status">
             Could not load subpages. Use Refresh to try again.
           </p>
         ) : isLoading ? (
-          <p className="sidebar-muted" style={{ marginTop: '0.75rem' }}>
-            Loading subpages…
-          </p>
+          <p className="sidebar-muted sidebar-note">Loading subpages…</p>
         ) : subpages.length === 0 ? (
-          <p className="sidebar-muted" style={{ marginTop: '0.75rem' }}>
-            No subpages yet.
-          </p>
+          <p className="sidebar-muted sidebar-note">No subpages yet.</p>
         ) : (
           <nav aria-label="Direct subpages">
             <ul className="subpages-list">
@@ -185,6 +214,63 @@ export function SubpagesSidebar({
           </a>
         </div>
       </section>
+
+      <details className="abuse-details">
+        <summary className="abuse-summary">Report abuse</summary>
+        <form
+          className="form-stack sidebar-note"
+          onSubmit={(event) => {
+            void handleAbuseSubmit(event);
+          }}
+        >
+          <label htmlFor="abuse-reason-select">Reason</label>
+          <select
+            id="abuse-reason-select"
+            className="text-input"
+            value={reportReason}
+            onChange={(event) => {
+              const parsed = AbuseReportReasonSchema.safeParse(event.target.value);
+              if (parsed.success) {
+                setReportReason(parsed.data);
+              }
+            }}
+          >
+            <option value="illegal_content">Illegal content</option>
+            <option value="malware_phishing">Malware or phishing</option>
+            <option value="harassment_doxxing">Harassment or doxxing</option>
+            <option value="copyright">Copyright infringement</option>
+            <option value="spam">Spam</option>
+            <option value="other">Other</option>
+          </select>
+
+          <label htmlFor="abuse-details-input">Details (optional)</label>
+          <textarea
+            id="abuse-details-input"
+            className="text-input textarea-input"
+            maxLength={1000}
+            value={reportDetails}
+            onChange={(event) => {
+              setReportDetails(event.target.value);
+            }}
+            placeholder="Briefly describe the issue"
+          />
+
+          <button className="btn" type="submit" disabled={isSubmittingReport}>
+            {isSubmittingReport ? 'Submitting…' : 'Submit report'}
+          </button>
+
+          {reportStatus !== null ? (
+            <p className="sidebar-muted" role="status">
+              {reportStatus}
+            </p>
+          ) : null}
+          {reportError !== null ? (
+            <p className="sidebar-muted" role="alert">
+              {reportError}
+            </p>
+          ) : null}
+        </form>
+      </details>
     </aside>
   );
 }

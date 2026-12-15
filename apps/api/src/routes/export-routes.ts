@@ -1,13 +1,25 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { ExportService } from '../services/export-service.js';
+import { enforceRateLimit, type RateLimiter } from '../services/rate-limiter.js';
 
 const WildcardParamsSchema = z.object({
   '*': z.string(),
 });
 
-export function registerExportRoutes(app: FastifyInstance, exportService: ExportService): void {
+export function registerExportRoutes(
+  app: FastifyInstance,
+  exportService: ExportService,
+  rateLimiter?: RateLimiter,
+): void {
   app.get('/raw/*', async (request, reply) => {
+    if (rateLimiter !== undefined) {
+      const allowed = await enforceRateLimit(request, reply, rateLimiter, 'read');
+      if (!allowed) {
+        return;
+      }
+    }
+
     const paramsResult = WildcardParamsSchema.safeParse(request.params);
     const rawWildcard = paramsResult.success ? paramsResult.data['*'] : '';
 
@@ -28,6 +40,13 @@ export function registerExportRoutes(app: FastifyInstance, exportService: Export
   });
 
   app.get('/export/*', async (request, reply) => {
+    if (rateLimiter !== undefined) {
+      const allowed = await enforceRateLimit(request, reply, rateLimiter, 'zip');
+      if (!allowed) {
+        return;
+      }
+    }
+
     const paramsResult = WildcardParamsSchema.safeParse(request.params);
     const rawWildcard = paramsResult.success ? paramsResult.data['*'] : '';
 

@@ -237,6 +237,15 @@ describe('PostgresPadRepository unit behavior', () => {
     expect(subtreeCalls.at(0)?.sql).toContain("ESCAPE '\\'");
     expect(subtreeCalls.at(0)?.values).toEqual(['my_app', 'my\\_app/%']);
 
+    const { pool: prunePool, calls: pruneCalls } = createFakePool(() => ({
+      rows: [],
+      rowCount: 3,
+    }));
+    const pruneRepo = new PostgresPadRepository(prunePool, createFakeClock());
+    expect(await pruneRepo.pruneExpiredPads(1_600_000_000_000, 500)).toBe(3);
+    expect(pruneCalls.at(0)?.sql).toContain('DELETE FROM pads');
+    expect(pruneCalls.at(0)?.values).toEqual([1_600_000_000_000, 500]);
+
     const { pool: badTsPool } = createFakePool(() => ({
       rows: [{ path: 'bad', body: 'hi', version: 1, updated_at_ms: '-5' }],
       rowCount: 1,

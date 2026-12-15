@@ -372,6 +372,33 @@ body,
   text-decoration: none;
 }
 
+.landing-note {
+  margin-top: 1rem;
+}
+
+.sidebar-note {
+  margin-top: 0.75rem;
+}
+
+.abuse-details {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 0.75rem;
+}
+
+.abuse-summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.textarea-input {
+  min-height: 4.5rem;
+  resize: vertical;
+}
+
 .sidebar-muted {
   margin: 0;
   font-size: 0.8125rem;

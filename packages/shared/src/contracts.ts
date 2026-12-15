@@ -58,6 +58,27 @@ export interface RateLimitStore {
   consume(key: string, limit: number, windowMs: number): Promise<RateLimitDecision>;
 }
 
+export interface CreateAbuseReportRecord {
+  readonly padPath: string;
+  readonly reason:
+    'illegal_content' | 'malware_phishing' | 'harassment_doxxing' | 'copyright' | 'spam' | 'other';
+  readonly details: string;
+  readonly reporterHash: string;
+}
+
+export interface AbuseReportReceipt {
+  readonly id: string;
+  readonly createdAt: string;
+}
+
+export interface AbuseReportRepository {
+  createReport(record: CreateAbuseReportRecord): Promise<AbuseReportReceipt>;
+}
+
+export interface PadRetentionStore {
+  pruneExpiredPads(cutoffEpochMs: number, batchSize: number): Promise<number>;
+}
+
 export type SyncStatus = 'empty' | 'ready' | 'saving' | 'saved' | 'conflict' | 'error' | 'offline';
 
 export interface SyncConflictInfo {

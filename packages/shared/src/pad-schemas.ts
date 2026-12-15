@@ -87,8 +87,36 @@ export const SubpagesResultSchema = z.strictObject({
   subpages: z.array(NormalizedPathSchema),
 });
 
+export const AbuseReportReasonSchema = z.enum([
+  'illegal_content',
+  'malware_phishing',
+  'harassment_doxxing',
+  'copyright',
+  'spam',
+  'other',
+]);
+
+export const CreateAbuseReportSchema = z.strictObject({
+  padPath: NormalizedPathSchema,
+  reason: AbuseReportReasonSchema,
+  details: z
+    .string({ error: 'Details must be a string.' })
+    .trim()
+    .max(1000, { error: 'Details must not exceed 1000 characters.' })
+    .default(''),
+});
+
+export const AbuseReportResponseSchema = z.strictObject({
+  id: z.string().min(1),
+  status: z.literal('received'),
+  createdAt: z.string().min(1),
+});
+
 export type GetPadQuery = z.infer<typeof GetPadQuerySchema>;
 export type SavePadBody = z.infer<typeof SavePadBodySchema>;
 export type ApiErrorResponse = z.infer<typeof ApiErrorResponseSchema>;
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 export type SubpagesResult = z.infer<typeof SubpagesResultSchema>;
+export type AbuseReportReason = z.infer<typeof AbuseReportReasonSchema>;
+export type CreateAbuseReportInput = z.infer<typeof CreateAbuseReportSchema>;
+export type AbuseReportResponse = z.infer<typeof AbuseReportResponseSchema>;

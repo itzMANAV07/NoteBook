@@ -1,4 +1,10 @@
-import type { Clock, PadReadResult, PadRepository, PadSaveResult } from '@notebook/shared';
+import type {
+  Clock,
+  PadReadResult,
+  PadRepository,
+  PadRetentionStore,
+  PadSaveResult,
+} from '@notebook/shared';
 import { withTransaction, type DbClient, type DbPool } from './pool.js';
 
 interface PadRow {
@@ -28,7 +34,7 @@ async function readCurrentRow(client: DbClient, path: string): Promise<PadRow | 
   return current.rows.at(0);
 }
 
-export class PostgresPadRepository implements PadRepository {
+export class PostgresPadRepository implements PadRepository, PadRetentionStore {
   private readonly pool: DbPool;
   private readonly clock: Clock;
 
@@ -168,6 +174,21 @@ export class PostgresPadRepository implements PadRepository {
       [pathPrefix, escapedPrefix],
     );
     return result.rows;
+  }
+
+  async pruneExpiredPads(cutoffEpochMs: number, batchSize: number): Promise<number> {
+    const result = await this.pool.query(
+      `DELETE FROM pads
+       WHERE path IN (
+         SELECT path
+         FROM pads
+         WHERE updated_at_ms < $1
+         ORDER BY updated_at_ms ASC
+         LIMIT $2
+       )`,
+      [cutoffEpochMs, batchSize],
+    );
+    return result.rowCount ?? 0;
   }
 
   private async deleteOnEmpty(

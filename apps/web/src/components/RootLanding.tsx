@@ -48,7 +48,7 @@ export function RootLanding({ onNavigate }: RootLandingProps) {
           </p>
         ) : null}
       </form>
-      <p className="sidebar-muted" style={{ marginTop: '1rem' }}>
+      <p className="sidebar-muted landing-note">
         Allowed characters: <code>a-z</code>, <code>0-9</code>, <code>-</code>, <code>_</code>, and{' '}
         <code>/</code> (max 10 folders deep, 255 characters).
       </p>

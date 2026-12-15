@@ -1,7 +1,13 @@
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { buildApp, createPool, PostgresPadRepository, runMigrations } from '@notebook/api/lib';
+import {
+  buildApp,
+  createPool,
+  PostgresAbuseReportRepository,
+  PostgresPadRepository,
+  runMigrations,
+} from '@notebook/api/lib';
 import type { Clock, PadReadResult, PadRepository, PadSaveResult } from '@notebook/shared';
 
 interface MemoryPad {
@@ -149,7 +155,11 @@ export async function startE2EServer(): Promise<() => Promise<void>> {
   }
 
   const webDistDir = resolve(import.meta.dirname, '../apps/web/dist');
-  const app = await buildApp({ padRepo, webDistDir });
+  const app = await buildApp({
+    padRepo,
+    webDistDir,
+    ...(pool !== null ? { abuseRepo: new PostgresAbuseReportRepository(pool) } : {}),
+  });
 
   await app.listen({ host: '127.0.0.1', port: 4174 });
 

@@ -73,7 +73,7 @@ jobs:
         run: pnpm audit:deps
 
   g1-postgres-integration:
-    name: G1 Real PostgreSQL Integration Tests
+    name: G1 Real PostgreSQL & Redis Integration Tests
     runs-on: ubuntu-latest
     needs: g0-static
     services:
@@ -87,6 +87,15 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -108,10 +117,24 @@ jobs:
       - name: Build @notebook/shared
         run: pnpm --filter @notebook/shared build
 
-      - name: Run PostgreSQL integration tests
+      - name: Run PostgreSQL and Redis integration tests
         env:
           DATABASE_URL: postgresql://notebook:notebook_ci_password@127.0.0.1:5432/notebook_test
+          REDIS_URL: redis://127.0.0.1:6379
         run: pnpm --filter @notebook/api test:integration
+
+  g2-semgrep:
+    name: G2 OWASP Semgrep SAST Scan
+    runs-on: ubuntu-latest
+    needs: g0-static
+    container:
+      image: semgrep/semgrep
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Semgrep OWASP Top 10 & TypeScript scan
+        run: semgrep scan --config p/owasp-top-ten --config p/typescript --error
 
   g3-g4-e2e-and-a11y:
     name: G3 E2E & G4 Accessibility (Playwright + Axe)

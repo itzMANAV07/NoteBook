@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { SubpagesSidebar } from '../components/SubpagesSidebar.js';
+import type { AbuseReportSubmitter } from '../sync/transport.js';
 
 describe('SubpagesSidebar', () => {
   it('loads and renders direct subpages cleanly as links, handles empty & refresh, and provides raw/ZIP exports', async () => {
@@ -75,5 +76,41 @@ describe('SubpagesSidebar', () => {
     document.dispatchEvent(new Event('visibilitychange'));
 
     expect(await screen.findByRole('link', { name: 'recovered' })).toBeInTheDocument();
+  });
+
+  it('submits abuse reports cleanly and renders validation/rate-limit alerts on rejection', async () => {
+    const submitAbuseReport = vi
+      .fn<AbuseReportSubmitter>()
+      .mockResolvedValueOnce({
+        id: '7',
+        status: 'received' as const,
+        createdAt: '2026-12-15T20:00:00.000Z',
+      })
+      .mockRejectedValueOnce(new Error('Too many requests — please wait a moment and retry.'));
+
+    render(
+      <SubpagesSidebar
+        currentPath="team_1/notes"
+        isOpen={true}
+        onNavigate={vi.fn()}
+        loadSubpages={() => Promise.resolve([])}
+        submitAbuseReport={submitAbuseReport}
+      />,
+    );
+
+    fireEvent.click(screen.getByText('Report abuse'));
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'malware_phishing' } });
+    fireEvent.change(screen.getByLabelText(/details/i), { target: { value: 'Phishing link' } });
+    fireEvent.click(screen.getByRole('button', { name: /submit report/i }));
+
+    expect(await screen.findByText(/Abuse report received \(ref #7\)/i)).toBeInTheDocument();
+    expect(submitAbuseReport).toHaveBeenCalledWith({
+      padPath: 'team_1/notes',
+      reason: 'malware_phishing',
+      details: 'Phishing link',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /submit report/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Too many requests/i);
   });
 });

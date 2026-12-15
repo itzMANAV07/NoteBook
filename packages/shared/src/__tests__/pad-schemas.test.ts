@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AbuseReportResponseSchema,
   ApiErrorResponseSchema,
+  CreateAbuseReportSchema,
   GetPadQuerySchema,
   HealthResponseSchema,
   MAX_BODY_BYTES,
@@ -107,5 +109,43 @@ describe('API response schemas', () => {
     expect(SubpagesResultSchema.safeParse({ subpages: [] }).success).toBe(true);
     expect(SubpagesResultSchema.safeParse({ subpages: ['api/bad'] }).success).toBe(false);
     expect(SubpagesResultSchema.safeParse({ subpages: [], extra: 1 }).success).toBe(false);
+
+    expect(
+      CreateAbuseReportSchema.safeParse({
+        padPath: 'team/leak_pad',
+        reason: 'harassment_doxxing',
+        details: '  Contains doxxed phone number  ',
+      }),
+    ).toMatchObject({
+      success: true,
+      data: {
+        padPath: 'team/leak_pad',
+        reason: 'harassment_doxxing',
+        details: 'Contains doxxed phone number',
+      },
+    });
+    expect(
+      CreateAbuseReportSchema.safeParse({ padPath: 'api/reserved', reason: 'spam' }).success,
+    ).toBe(false);
+    expect(
+      CreateAbuseReportSchema.safeParse({
+        padPath: 'team/pad',
+        reason: 'invalid_reason',
+      }).success,
+    ).toBe(false);
+    expect(
+      CreateAbuseReportSchema.safeParse({
+        padPath: 'team/pad',
+        reason: 'spam',
+        details: 'x'.repeat(1001),
+      }).success,
+    ).toBe(false);
+    expect(
+      AbuseReportResponseSchema.safeParse({
+        id: '42',
+        status: 'received',
+        createdAt: '2026-12-15T20:00:00.000Z',
+      }).success,
+    ).toBe(true);
   });
 });

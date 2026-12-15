@@ -19,6 +19,11 @@ describe('loadConfig', () => {
       PORT: '8080',
       LOG_LEVEL: 'warn',
       DATABASE_URL: 'postgresql://user:pass@db:5432/notebook',
+      REDIS_URL: 'redis://redis:6379',
+      TRUST_PROXY: 'true',
+      PAD_TTL_DAYS: '30',
+      ABUSE_CONTACT_EMAIL: 'security@notebook.example',
+      ABUSE_IP_SALT: 'custom-salt',
       WEB_DIST_DIR: '/app/web/dist',
     });
     expect(custom).toEqual({
@@ -27,6 +32,11 @@ describe('loadConfig', () => {
       port: 8080,
       logLevel: 'warn',
       databaseUrl: 'postgresql://user:pass@db:5432/notebook',
+      redisUrl: 'redis://redis:6379',
+      trustProxy: true,
+      padTtlDays: 30,
+      abuseContactEmail: 'security@notebook.example',
+      abuseIpSalt: 'custom-salt',
       webDistDir: '/app/web/dist',
     });
   });

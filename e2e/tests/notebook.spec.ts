@@ -257,4 +257,41 @@ test.describe('NoteBook M3 Sync, Conflict, Offline & WCAG 2.2 AA', () => {
       .click();
     await expect(page.getByText(/no subpages yet/i)).toBeVisible();
   });
+
+  test('enforces /robots.txt, strict zero-inline CSP, and accessible abuse report workflow', async ({
+    page,
+    request,
+  }) => {
+    const robotsRes = await request.get('/robots.txt');
+    expect(robotsRes.status()).toBe(200);
+    expect(robotsRes.headers()['content-type']).toBe('text/plain; charset=utf-8');
+    expect(robotsRes.headers()['x-robots-tag']).toBe('noindex, nofollow');
+    expect(await robotsRes.text()).toContain('Disallow: /');
+
+    const cspErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && /content security policy/i.test(msg.text())) {
+        cspErrors.push(msg.text());
+      }
+    });
+    page.on('pageerror', (err) => {
+      cspErrors.push(err.message);
+    });
+
+    const docResponse = await page.goto('/e2e_abuse');
+    expect(docResponse?.headers()['content-security-policy']).toContain("style-src 'self'");
+    expect(docResponse?.headers()['content-security-policy']).not.toContain('unsafe-inline');
+    await expect(page.getByRole('status')).toHaveText(/empty pad/i);
+
+    const sidebar = page.getByRole('complementary', { name: /subpages/i });
+    await sidebar.getByText('Report abuse').click();
+    await assertWcagClean(page);
+
+    await sidebar.getByLabel('Reason').selectOption('malware_phishing');
+    await sidebar.getByLabel(/details/i).fill('Automated phishing test report');
+    await sidebar.getByRole('button', { name: /submit report/i }).click();
+    await expect(sidebar.getByText(/Abuse report received \(ref #/i)).toBeVisible();
+
+    expect(cspErrors).toEqual([]);
+  });
 });

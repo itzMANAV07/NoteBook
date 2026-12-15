@@ -3,6 +3,7 @@ import {
   FetchPadSyncTransport,
   TransportTransientError,
   fetchSubpages,
+  postAbuseReport,
 } from '../sync/transport.js';
 
 describe('FetchPadSyncTransport', () => {
@@ -178,5 +179,41 @@ describe('FetchPadSyncTransport', () => {
     await expect(fetchSubpages('team')).rejects.toThrow(
       'Unexpected response from subpages endpoint.',
     );
+  });
+
+  it('submits abuse reports cleanly via postAbuseReport and parses error/rate-limit payloads', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ id: '99', status: 'received', createdAt: '2026-12-15T20:00:00.000Z' }),
+          { status: 201 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ error: { code: 'RATE_LIMIT_EXCEEDED', message: 'Slow down' } }),
+          { status: 429 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ bad: true }), { status: 201 }));
+
+    globalThis.fetch = fetchMock;
+
+    expect(
+      await postAbuseReport({ padPath: 'team/bad', reason: 'spam', details: 'bot links' }),
+    ).toEqual({
+      id: '99',
+      status: 'received',
+      createdAt: '2026-12-15T20:00:00.000Z',
+    });
+
+    await expect(
+      postAbuseReport({ padPath: 'team/bad', reason: 'spam', details: '' }),
+    ).rejects.toThrow('Slow down');
+
+    await expect(
+      postAbuseReport({ padPath: 'team/bad', reason: 'spam', details: '' }),
+    ).rejects.toThrow('Unexpected response from abuse report endpoint.');
   });
 });

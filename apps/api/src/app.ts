@@ -6,20 +6,54 @@ import Fastify, {
   type FastifyInstance,
   type FastifyServerOptions,
 } from 'fastify';
-import type { PadRepository } from '@notebook/shared';
+import type {
+  AbuseReportReceipt,
+  AbuseReportRepository,
+  Clock,
+  PadRepository,
+} from '@notebook/shared';
+import { InMemoryRateLimitStore } from './rate-limit/in-memory-rate-limit-store.js';
+import { registerAbuseRoutes } from './routes/abuse-routes.js';
+import { registerExportRoutes } from './routes/export-routes.js';
 import { registerHealthRoutes } from './routes/health-routes.js';
 import { registerPadRoutes } from './routes/pad-routes.js';
-import { registerExportRoutes } from './routes/export-routes.js';
+import { AbuseReportService } from './services/abuse-report-service.js';
 import { ExportService } from './services/export-service.js';
 import { PadService } from './services/pad-service.js';
+import { RateLimiter } from './services/rate-limiter.js';
 
 export interface BuildAppOptions {
   readonly padRepo: PadRepository;
+  readonly abuseRepo?: AbuseReportRepository | undefined;
+  readonly rateLimiter?: RateLimiter | undefined;
+  readonly abuseIpSalt?: string | undefined;
+  readonly trustProxy?: boolean | undefined;
+  readonly enableHsts?: boolean | undefined;
   readonly webDistDir?: string | undefined;
   readonly logger?: FastifyServerOptions['logger'] | undefined;
 }
 
-const RESERVED_NON_SPA_PREFIXES = ['/api', '/raw', '/export', '/ws'] as const;
+const RESERVED_NON_SPA_PREFIXES = ['/api', '/raw', '/export', '/ws', '/robots.txt'] as const;
+
+const DEFAULT_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+
+const systemClock: Clock = {
+  nowMs: () => Date.now(),
+  nowDate: () => new Date(),
+};
+
+class InMemoryAbuseReportRepository implements AbuseReportRepository {
+  private seq = 0;
+
+  createReport(): Promise<AbuseReportReceipt> {
+    this.seq += 1;
+    return Promise.resolve({
+      id: String(this.seq),
+      createdAt: new Date().toISOString(),
+    });
+  }
+}
 
 function isReservedNonSpaUrl(url: string): boolean {
   const pathOnly = url.split('?').at(0) ?? url;
@@ -35,12 +69,24 @@ function isFastifyError(error: unknown): error is FastifyError {
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger: options.logger ?? false,
+    trustProxy: options.trustProxy ?? false,
   });
 
-  app.addHook('onSend', (_request, reply, payload, done) => {
+  app.addHook('onSend', (request, reply, payload, done) => {
     void reply.header('X-Content-Type-Options', 'nosniff');
     void reply.header('X-Robots-Tag', 'noindex, nofollow');
     void reply.header('Referrer-Policy', 'no-referrer');
+    void reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    void reply.header('Cross-Origin-Opener-Policy', 'same-origin');
+
+    if (!reply.hasHeader('Content-Security-Policy')) {
+      void reply.header('Content-Security-Policy', DEFAULT_CSP);
+    }
+
+    if (options.enableHsts === true || request.headers['x-forwarded-proto'] === 'https') {
+      void reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+
     done(null, payload);
   });
 
@@ -75,11 +121,24 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     });
   });
 
+  app.get('/robots.txt', (_request, reply) => {
+    void reply.header('Content-Type', 'text/plain; charset=utf-8');
+    return reply.status(200).send('User-agent: *\nDisallow: /\n');
+  });
+
+  const rateLimiter =
+    options.rateLimiter ??
+    new RateLimiter(new InMemoryRateLimitStore(systemClock), {}, systemClock);
+  const abuseRepo = options.abuseRepo ?? new InMemoryAbuseReportRepository();
+
   const padService = new PadService(options.padRepo);
   const exportService = new ExportService(options.padRepo);
+  const abuseService = new AbuseReportService(abuseRepo, options.abuseIpSalt);
+
   registerHealthRoutes(app);
-  registerPadRoutes(app, padService);
-  registerExportRoutes(app, exportService);
+  registerPadRoutes(app, padService, rateLimiter);
+  registerExportRoutes(app, exportService, rateLimiter);
+  registerAbuseRoutes(app, abuseService, rateLimiter);
 
   const webDistDir = options.webDistDir;
   const hasWebDist =

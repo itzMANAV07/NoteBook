@@ -1,12 +1,37 @@
 import {
+  AbuseReportResponseSchema,
   ApiErrorResponseSchema,
   PadReadResultSchema,
   PadSaveResultSchema,
   SubpagesResultSchema,
+  type AbuseReportResponse,
+  type CreateAbuseReportInput,
   type PadReadResult,
 } from '@notebook/shared';
 
 export type SubpageLoader = (path: string, signal?: AbortSignal) => Promise<readonly string[]>;
+export type AbuseReportSubmitter = (input: CreateAbuseReportInput) => Promise<AbuseReportResponse>;
+
+export async function postAbuseReport(input: CreateAbuseReportInput): Promise<AbuseReportResponse> {
+  const response = await fetch('/api/abuse-reports', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+    },
+    body: JSON.stringify(input),
+  });
+  const json: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const errParsed = ApiErrorResponseSchema.safeParse(json);
+    throw new Error(errParsed.success ? errParsed.data.error.message : 'Failed to submit report.');
+  }
+  const parsed = AbuseReportResponseSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new Error('Unexpected response from abuse report endpoint.');
+  }
+  return parsed.data;
+}
 
 export async function fetchSubpages(
   path: string,

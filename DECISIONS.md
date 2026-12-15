@@ -142,6 +142,27 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
 - **Alternatives considered**: Enumerating root pads on `/api/subpages/`; omitting `.txt` on exported files (which collides when both `a` and `a/b` have content); returning `404` on empty exports instead of empty `.txt` / valid empty `.zip`.
 - **Consequences**: Zero Zip-Slip or file/directory collision edge cases, strict privacy by URL obscurity (`ADR-005`), and consistent lazy-pad semantics across REST, raw `.txt`, and `.zip`.
 
+## ADR-016 Atomic Redis Lua sliding-window `RateLimitStore` with `InMemoryRateLimitStore` dev fallback
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: Milestone M5 requires strict rate limiting on write (`POST /api/pads/*`), archive (`GET /export/*.zip`), and abuse (`POST /api/abuse-reports`) endpoints backed by Redis across horizontally scaled API workers (`ADR-007`), while keeping local dev/unit testing runnable without Docker/Redis.
+- **Decision**: Implement `RateLimiter` depending solely on `RateLimitStore` (`packages/shared`), backed by `RedisRateLimitStore` (`ioredis@6.1.1` running an atomic Lua `ZREMRANGEBYSCORE` + `ZCARD` + `ZADD` + `PEXPIRE` script per `references/redis-rate-limiting.md`) when `REDIS_URL` is configured, and `InMemoryRateLimitStore` cleanly in dev/tests (`trustProxy` configurable per environment).
+- **Alternatives considered**: Coupling routes directly to `@fastify/rate-limit` (would hide `RateLimiter` / `RateLimitStore` SOLID boundaries and duplicate Redis connections needed for M6/M7).
+- **Consequences**: `>= 90%` testable rate-limit policy & sliding-window math (`G1`), zero fixed-window burst loopholes across workers, and shared `ioredis` readiness for M6 write coalescing and M7 pub/sub.
+
+## ADR-017 Reverse-proxy + app `512 KB` body caps, no-inline CSP, abuse reports, and indexed batched TTL pruning
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: Public unauthenticated pads require strict anti-abuse guardrails (`OWASP A01`/`A03`/`A04`/`A05`/`A09`): dual-layer `512 KB` payload enforcement, crawl prevention (`/robots.txt` + `X-Robots-Tag`), zero inline script/style execution under strict CSP, anonymous abuse submission without leaking reporter IPs, and safe expired-pad cleanup without full-table deletes.
+- **Decision**:
+  1. Enforce `client_max_body_size 528k` at the reverse proxy (`deploy/nginx/notebook.conf`) alongside Fastify `bodyLimit` + `524_288`-byte UTF-8 rejection (`413`).
+  2. Emit strict no-inline `Content-Security-Policy` on HTML/API responses (`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`), preserve `default-src 'none'; sandbox` on `/raw/*.txt`, eliminate inline React `style={{...}}` props, and serve `GET /robots.txt` (`Disallow: /`).
+  3. Add forward-only migration `002_create_abuse_reports_and_ttl_index.sql` creating `abuse_reports` (storing salted SHA-256 `reporter_hash`, never raw IPs) + `idx_pads_updated_at_ms`, wired to `POST /api/abuse-reports` and `PadPruner` batched deletes (`PAD_TTL_DAYS`, default `90`).
+- **Alternatives considered**: Storing raw IP addresses in `abuse_reports`; full-table `DELETE` sweeps without an index on `updated_at_ms`; allowing `unsafe-inline` styles in CSP.
+- **Consequences**: Complete OWASP A01–A10 hardening, automated cleanup safe at large scale, and clean `semgrep/semgrep` + security suite CI verification.
+
 ---
 
 ## Iteration Log
@@ -198,3 +219,11 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
   3. Header toggle `Subpages` overlapped regex `/subpages/i` once sidebar added `aria-label="Refresh subpages"`; unit tests use `/^subpages$/i`.
   4. Clicking a populated child pad link and clearing text before initial `GET` resolves correctly enters `PollingSync`'s non-destructive conflict guard; E2E tests assert initial load before edit/clear.
 - **What changed**: Audited and installed `archiver@8.0.0`, `@types/archiver@8.0.0`, and dev-only `fflate@0.8.3`; recorded `ADR-015`; updated `docs/handoffs/m4-qa-report.md` and `MEMORY.md`; verified 69 unit tests (`ExportService` `94.11%` lines) + 7 Playwright E2E/axe tests + `98,429 B` gzipped JS bundle (`<= 122,880 B`).
+
+### 2026-12-15 — M5 Hardening
+
+- **What was tried**: Audited & installed `ioredis@6.1.1`; added `002_create_abuse_reports_and_ttl_index.sql` (`abuse_reports` + `idx_pads_updated_at_ms`), `RedisRateLimitStore` (atomic Lua sorted set), `InMemoryRateLimitStore`, `RateLimiter` (`write`/`zip`/`abuse`/`read` tiers + `429`/`Retry-After`), `AbuseReportService` (keyed SHA-256 IP hash + `POST /api/abuse-reports`), `PadPruner` batched TTL CLI job, `/robots.txt`, strict no-inline CSP, `deploy/nginx/notebook.conf` (`528k` proxy cap), sidebar `Report abuse` panel, OWASP security suite, CI `redis:7.4-alpine` + `g2-semgrep` jobs, and M5 E2E tests.
+- **What failed / surprised**:
+  1. Legacy `returntocorp/semgrep-action@v1` is deprecated in favor of the official `semgrep/semgrep` container CLI (`semgrep scan --config p/owasp-top-ten --config p/typescript --error`).
+  2. Four inline React `style={{ marginTop: ... }}` props remained in `RootLanding.tsx` & `SubpagesSidebar.tsx`; replaced with CSS token classes so strict `style-src 'self'` produces zero browser CSP warnings.
+- **What changed**: Recorded `ADR-016` and `ADR-017`; updated `docs/SKILLS_MCP_AUDIT.md`, `docs/handoffs/m5-qa-report.md`, and `MEMORY.md`; verified `81` unit tests (`RateLimiter` `95.23%` lines), `8/8` Playwright E2E + axe tests, and `99,045 B` gzipped JS (`<= 122,880 B`).
