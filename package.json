@@ -1,0 +1,37 @@
+{
+  "name": "notebook",
+  "version": "0.0.1",
+  "private": true,
+  "description": "NoteBook — loginless, auto-saving public notepad in the style of dontpad.com",
+  "license": "UNLICENSED",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "build": "pnpm -r --if-present build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "secrets:check": "gitleaks dir . --no-banner --redact",
+    "test:unit": "pnpm -r --if-present test:unit",
+    "test:integration": "pnpm -r --if-present test:integration",
+    "test": "pnpm test:unit && pnpm test:integration",
+    "e2e": "pnpm --filter ./e2e --if-present test",
+    "audit:deps": "pnpm audit --audit-level=high",
+    "gates:g0": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm secrets:check",
+    "gates:fast": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:unit",
+    "gates": "pnpm gates:g0 && pnpm test && pnpm audit:deps"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.2",
+    "eslint": "9.39.2",
+    "eslint-plugin-jsx-a11y": "6.10.2",
+    "eslint-plugin-security": "4.2.1",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0"
+  }
+}

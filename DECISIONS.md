@@ -1,0 +1,92 @@
+# Architecture Decision Records & Iteration Log
+
+Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`), Date, Context, Decision, Alternatives considered, Consequences.
+
+---
+
+## ADR-001 TypeScript strict monorepo with pnpm workspaces
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: NoteBook shares path normalization logic, Zod validation schemas, and API response contracts between the React client (`apps/web`) and Fastify server (`apps/api`).
+- **Decision**: Use a single TypeScript (`strict: true`) monorepo managed with `pnpm` workspaces (`apps/web`, `apps/api`, `packages/shared`). Pin TypeScript to `5.9.3` (below `6.1.0`) for full compatibility with `typescript-eslint` v8 and ESLint 9 flat config.
+- **Alternatives considered**: Separate repos for frontend/backend (causes contract drift); npm workspaces (slower/less strict phantom dependency isolation); TypeScript 7 (`tsgo`, breaks `typescript-eslint` AST plugins).
+- **Consequences**: Shared types and validators live in `packages/shared`, guaranteeing single-source schema validation across client, server, and tests.
+
+## ADR-002 Sync v1 is debounced POST plus conditional polling with optimistic version check; Yjs over WebSocket is deferred to M7
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: NoteBook needs immediate Dontpad-style autosave and multi-tab refresh without the operational complexity of CRDT WebSocket clustering in MVP milestones.
+- **Decision**: Implement `SyncStrategy` abstraction (`PollingSync` in M3, `YjsSync` in M7). Sync v1 uses debounced `POST` (500–1000 ms + flush on `beforeunload`/`visibilitychange`) carrying `baseVersion` (returning HTTP `409` with current body/version on conflict) and conditional polling every 1–2 s while tab is visible using `lastUpdate` (returning `{ changed: false }` without `body` when unchanged).
+- **Alternatives considered**: WebSockets/CRDT from Day 1 (higher complexity for M1–M4); blind last-write-wins without version checks (causes silent data loss).
+- **Consequences**: Clean MVP delivery with non-destructive conflict notices; `SyncStrategy` interface enables swapping in `YjsSync` in M7 without rewriting UI components.
+
+## ADR-003 PostgreSQL with `path` primary key, `parent_path` index and `text_pattern_ops` index
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: Pads are looked up by exact path, sidebar lists direct children via `parent_path`, and ZIP export queries all descendants under a path prefix (even when paths contain `_` or database locale is UTF-8).
+- **Decision**: Store pads in PostgreSQL with `path TEXT PRIMARY KEY`, a B-tree index on `parent_path`, and a B-tree index on `path text_pattern_ops`. Escape `%`, `_`, and `\` in `LIKE` queries (`ESCAPE '\'`) or use `starts_with()`.
+- **Alternatives considered**: `ltree` extension (restricts valid characters like `-` without encoding); standard B-tree on UTF-8 locale (cannot accelerate prefix `LIKE` queries).
+- **Consequences**: Fast exact reads, fast direct-child sidebar queries, and index-backed subtree scans for `.zip` exports, while preventing `_` wildcard matching bugs.
+
+## ADR-004 Paths are lowercased and normalized, as the research spec states
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: URL paths act as the pad primary key and sharing link; inconsistent trailing slashes or mixed casing create duplicate fragmented pads.
+- **Decision**: `PathNormalizer` lowercases all characters, strips leading/trailing slashes, collapses repeated slashes, restricts characters to `[a-z0-9\-_/]`, enforces max depth `10` and max length `255`, and rejects reserved prefixes (`api`, `ws`, `raw`, `export`, `assets`, `robots.txt`, `favicon.ico`). Revisit only if case-sensitive Dontpad parity is explicitly requested later.
+- **Alternatives considered**: Preserving case sensitivity (fragments pads on `/MyPad` vs `/mypad` and complicates URL sharing).
+- **Consequences**: Canonical single pad per logical path; client/URL routing redirects or normalizes deterministically on both frontend and backend.
+
+## ADR-005 No authentication; privacy by URL obscurity; abuse controls mandatory
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: Core product UX requires zero signup/login so any URL immediately opens an editable pad. Public anonymous text hosts attract spam, malware staging, and scraping.
+- **Decision**: Ship without authentication (`Auth: none`), while treating abuse controls (M5: 512 KB payload cap, strict Redis rate limits on `POST` and `.zip`, `noindex`/`robots.txt`, `nosniff`/`text/plain` on raw, strict CSP, abuse report endpoint, TTL pruning) as mandatory before any public launch.
+- **Alternatives considered**: Requiring user accounts (violates Dontpad core product premise); adding security controls after launch (unacceptable abuse risk).
+- **Consequences**: Frictionless UX combined with defense-in-depth operational safety; M7 optionally adds client-side AES-GCM encryption and optional pad password lock.
+
+## ADR-006 Fastify serves the API and the built SPA from one origin (no CORS)
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: Splitting frontend and API origins requires CORS configuration, preflight latency, and extra deployment coordination.
+- **Decision**: In production/staging and unified builds, Fastify (`apps/api`) serves both JSON/export routes (`/api/*`, `/raw/*`, `/export/*`, `/ws/*`) and the built Vite SPA assets (`@fastify/static`) from a single origin. During local dev, Vite proxies API requests to Fastify.
+- **Alternatives considered**: Separate CDN origin + API domain with CORS allowlists.
+- **Consequences**: Zero CORS surface in production, simpler CSP (`default-src 'self'`), and a single deployable container artifact.
+
+## ADR-007 Redis introduced in M5/M6 for rate limiting and write coalescing, behind interfaces so it is optional in dev
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: Distributed rate limiting (M5), write coalescing (M6), and multi-node Yjs Pub/Sub (M7) require shared low-latency state, whereas early milestones (M1–M4) and unit tests should not break if Redis is absent.
+- **Decision**: Define `RateLimitStore` (and write-coalescing/pub-sub interfaces) in the domain layer; inject an in-memory adapter during early dev/unit tests and inject the Redis (`ZSET` + Lua sliding window) adapter from M5/M6 onward.
+- **Alternatives considered**: Hard dependency on Redis from M1 (slows M1–M4 iteration); Postgres-based rate limiting (adds unnecessary DB write load).
+- **Consequences**: Clean testability and graceful local development while providing atomic distributed enforcement in staging/production.
+
+## ADR-008 How Antigravity loads `AGENTS.md` in this version
+
+- **Status**: accepted
+- **Date**: 2026-12-15
+- **Context**: Master Plan Section 1 & STEP 1 require verifying how this Antigravity version discovers project rules (`AGENTS.md`) and ensuring `AGENTS.md` is active.
+- **Decision**: Verified directly from Antigravity's built-in `agy-customizations` docs (`docs/rules.md`, `SKILL.md`) and `antigravity.google/docs/rules.md`: Antigravity 2.x automatically walks upward from the current working directory to the `.git` repository root and loads `<repo-root>/AGENTS.md` unconditionally into context (capped at 24 KB per file and deduplicated within the 20,000-token rules budget). Legacy static `.md` workflows are deprecated in favor of Skills (`.agents/skills/*/SKILL.md`) and Dynamic Workflows (`run_workflow`). Therefore, keeping a single concise `AGENTS.md` (< 24 KB) at `d:\Hackathon Projects\NoteBook\AGENTS.md` makes project rules effective automatically without duplicating files into `.agents/rules/`.
+- **Alternatives considered**: Copying `AGENTS.md` into `.agents/rules/agents.md` (unnecessary duplication consuming double rules budget, though deduplicated by path).
+- **Consequences**: `AGENTS.md` is live on every conversation turn in this workspace; operational workflows stay documented in `WORKFLOWS.md` and `docs/ROLES.md`.
+
+---
+
+## Iteration Log
+
+### 2026-12-15 — M0 Governance Bootstrap
+
+- **What was tried**: Inspected `d:\Hackathon Projects\NoteBook` (completely empty; no `.git`, no `PLAN.md`, no `references/dontpad-behavior.md`), checked local toolchain (`git 2.56.1`, `node v26.14.0`, `npm`/`npx`, Python 3.11; `corepack`, `pnpm`, `docker`, `gitleaks` missing from `PATH`), audited `Ponytail` and `RTK`, fetched official docs via `search_web`, installed `pnpm@12.29.0` and audited G0 `devDependencies`, and executed `pnpm gates:fast`, `pnpm secrets:check`, and `pnpm audit`.
+- **What failed / surprised**:
+  1. External `dontpad-behavior.md` research text was not attached alongside the Master Plan PDF -> paused at STEP 0 for user confirmation, then consolidated `references/dontpad-behavior.md` from PDF specs + public Dontpad conventions (`Verified: partial`).
+  2. `corepack`, `docker`, and `gitleaks` are absent from `PATH` on this Windows host (Node 26 omits corepack).
+  3. `pnpm@12.29.0` attempted a 70s network fetch for `"packageManager"` inside the offline sandbox until `pmOnFail: ignore` was added to `pnpm-workspace.yaml`.
+  4. `typescript@7.x` (`tsgo`) is incompatible with `typescript-eslint` v8 (`<6.1.0` peer range), and `eslint-plugin-jsx-a11y@6.10.2` targets ESLint `<=9.x`. Also `tseslint.config()` is deprecated in favor of `defineConfig()` from `eslint/config`, and `strictTypeChecked` needed scoping strictly to `**/*.{ts,tsx}` so untyped JS configs (`eslint.config.mjs`) pass without false errors.
+  5. `tsc -p tsconfig.base.json --noEmit` with `"files": []` throws `TS18002` when no workspace `.ts` files exist yet; root `"typecheck"` now runs `pnpm -r --if-present typecheck` so M0 passes with zero app code and M1+ typecheck each workspace.
+- **What changed**: Pinned `typescript@5.9.3` and `eslint@9.39.2` in audit and `package.json`; added `pmOnFail: ignore` to `pnpm-workspace.yaml`; updated `eslint.config.mjs` to `defineConfig()` with TS-scoped `strictTypeChecked`; documented verified Antigravity rules loading (`ADR-008`); rejected `Ponytail` and `RTK` in `docs/SKILLS_MCP_AUDIT.md` with official source justification; generated `pnpm-lock.yaml` (`pnpm audit --audit-level=high` clean).
