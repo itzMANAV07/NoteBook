@@ -49,4 +49,4 @@ jobs:
           pnpm --filter @notebook/worker exec cf deploy --prebuilt --force
 
       - name: Run smoke test against live workers.dev deployment
-        run: node scripts/smoke-test.mjs --base-url "${{ vars.CLOUDFLARE_WORKER_URL || 'https://notebook.myself-manav24.workers.dev' }}"
+        run: node scripts/smoke-test.mjs --base-url "${{ vars.CLOUDFLARE_WORKER_URL || 'https://notebook.myself-manav24.workers.dev' }}" --expect-gate

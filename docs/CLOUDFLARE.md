@@ -55,9 +55,14 @@ NoteBook also ships a dedicated zero-server Cloudflare Worker adapter (`@noteboo
    CF_DEPLOY_TARGET=staging pnpm --filter @notebook/worker deploy
    node scripts/smoke-test.mjs --base-url https://notebook-staging.myself-manav24.workers.dev --expect-gate
    ```
-3. **Build & Deploy Production (`GATE_MODE=off` initial -> switch to `first-visit` on approval)**:
+3. **Build & Deploy Production (`GATE_MODE=first-visit` default, or `GATE_MODE=off` for instant open rollback)**:
    ```sh
    pnpm --filter @notebook/worker deploy
+   node scripts/smoke-test.mjs --base-url https://notebook.myself-manav24.workers.dev --expect-gate
+   ```
+   To disable the gate without rebuilding `@notebook/web`:
+   ```sh
+   GATE_MODE=off pnpm --filter @notebook/worker build && pnpm --filter @notebook/worker exec cf deploy --prebuilt
    node scripts/smoke-test.mjs --base-url https://notebook.myself-manav24.workers.dev --expect-open
    ```
 4. **Cloudflare Cache Purge for `/` After Mode Switch / Rollback**:

@@ -9,13 +9,12 @@
 - **Hosting targets**:
   - Docker + `docker-compose.prod.yml` (`nginx:1.30-alpine`, `migrate`, `api`, `postgres:17-alpine`, `redis:7.4-alpine`).
   - Cloudflare Workers + Static Assets + D1 (`apps/worker`):
-    - **Production**: Worker `notebook` (`https://notebook.myself-manav24.workers.dev`, Version `268376bf-dcd0-4869-b50b-de699b54a2fa`), D1 `notebook-db` (`f390adeb-3b8f-4112-877d-67e4de6914f7`), live with `GATE_MODE=off` (zero-regression verified).
+    - **Production**: Worker `notebook` (`https://notebook.myself-manav24.workers.dev`, Version `28aa36c1-570c-4c9f-a038-bf0b504e2dac`), D1 `notebook-db` (`f390adeb-3b8f-4112-877d-67e4de6914f7`), live with `GATE_MODE=first-visit`, `GATE_DEEPLINK=ask`, `GATE_RELOCK_MINUTES=0` (and instant rollback path to `GATE_MODE=off` Version `268376bf-dcd0-4869-b50b-de699b54a2fa`).
     - **Staging**: Worker `notebook-staging` (`https://notebook-staging.myself-manav24.workers.dev`, Version `d5f3352f-9c6f-46cb-946b-4ea5bf178628`), D1 `notebook-db-staging` (`a3746892-84af-40e6-a4ae-5c81be15cd0d`), live with `GATE_MODE=first-visit`, `GATE_DEEPLINK=ask`, `GATE_RELOCK_MINUTES=0`.
 
 ## Current State
 
-- **Completed milestones**: **M0–M6**, **`@notebook/worker`**, **Section 15 Disguise Gate (`feat/disguise-gate`)** on Cloudflare **staging** (`first-visit`), and **Production Step 1** (`GATE_MODE=off`, zero-regression verified).
-- **Pending human gate**: Explicit instruction to switch production `notebook` from `GATE_MODE=off` to `GATE_MODE=first-visit` (+ purge `/` cache) and merge/push `feat/disguise-gate` to `main`.
+- **Completed milestones**: **M0–M6**, **`@notebook/worker`**, and **Section 15 Disguise Gate** shipped cleanly to Cloudflare **staging** (`first-visit`), **production** (`GATE_MODE=off` verified -> `GATE_MODE=first-visit` live and verified), and merged to `main`.
 - **Stretch / CI-only**:
   - `M7 Stretch` (`Yjs` CRDT WebSocket sync & client-side `#key` WebCrypto AES-256-GCM encryption) intentionally deferred outside M0–M6 + Section 15 scope.
   - Real PostgreSQL + Redis integration tests, Semgrep (`g2-semgrep`), `gitleaks`, and Docker/Trivy `g6-docker-and-trivy` execute in GitHub Actions (Docker, `psql`, `semgrep`, and `gitleaks` are absent locally on Windows).
@@ -27,7 +26,7 @@
 - `pnpm --offline -r build && pnpm --offline check:bundle` — verified green (`101,022 B` gzipped JS vs `122,880 B` G5 cap; staging Worker `469.43 KiB` / `101.55 KiB` gzipped).
 - `pnpm --offline e2e` — verified green (`12/12` Chromium E2E + `@axe-core/playwright` WCAG 2.2 AA tests: `4` Disguise Gate + `8` M3–M5 specs).
 - `node scripts/smoke-test.mjs --base-url https://notebook-staging.myself-manav24.workers.dev --expect-gate` — verified green against live Cloudflare staging (`first-visit`).
-- `node scripts/smoke-test.mjs --base-url https://notebook.myself-manav24.workers.dev --expect-open` — verified green against live Cloudflare production (`GATE_MODE=off`).
+- `node scripts/smoke-test.mjs --base-url https://notebook.myself-manav24.workers.dev --expect-gate` — verified green against live Cloudflare production (`first-visit`, following `GATE_MODE=off` zero-regression verification).
 
 ## Conventions That Are Easy to Forget
 

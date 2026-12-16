@@ -74,7 +74,7 @@ Because database migrations preserve backward compatibility across release `n` a
 
 1. **Instant Rollback to Open App (`GATE_MODE=off`)**:
    - **Container / Node API**: Set `GATE_MODE=off` in `.env` / runtime environment and restart `api` (`docker compose -f docker-compose.prod.yml up -d api`).
-   - **Cloudflare Worker**: Update Worker runtime var `GATE_MODE="off"` (or deploy `CF_DEPLOY_TARGET=production` in `apps/worker`) without rebuilding `@notebook/web`.
+   - **Cloudflare Worker**: Update Worker runtime var `GATE_MODE="off"` (or run `GATE_MODE=off pnpm --filter @notebook/worker build && pnpm --filter @notebook/worker exec cf deploy --prebuilt`) without rebuilding `@notebook/web`.
 2. **Purge Cloudflare Edge Cache for `/`**:
    - When fronted by a custom Cloudflare zone, execute a **Single-URL Cache Purge** for `https://<domain>/` (Cloudflare Dashboard -> Caching -> Configuration -> Custom Purge, or `POST /zones/<zone_id>/purge_cache` with `{ "files": ["https://<domain>/"] }`) so edge proxies never serve a stale gated/ungated HTML header across cutovers.
 3. **Verify Live Mode**:

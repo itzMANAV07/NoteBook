@@ -39,7 +39,7 @@ export default defineConfig(({ mode }) => {
               },
         ),
         ASSETS: bindings.assets(),
-        GATE_MODE: bindings.text(isStaging ? 'first-visit' : 'off'),
+        GATE_MODE: bindings.text('first-visit'),
         GATE_DEEPLINK: bindings.text('ask'),
         GATE_RELOCK_MINUTES: bindings.text('0'),
       },

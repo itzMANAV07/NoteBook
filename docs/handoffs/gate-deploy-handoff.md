@@ -2,7 +2,7 @@
 
 - **Role**: 5. Deployer
 - **Branch**: `feat/disguise-gate`
-- **Target Stage**: **Production Step 1 (`GATE_MODE=off`) Complete — Waiting for Explicit Approval Before Switching Production to `GATE_MODE=first-visit`**
+- **Target Stage**: **Complete — Production Switched to `GATE_MODE=first-visit` and Verified**
 - **Date**: 2026-12-16
 
 ---
@@ -44,7 +44,12 @@
 
 ---
 
-## 4. Production Cutover Step 2 & Rollback Plan (Awaiting Explicit User Approval)
+## 4. Production Step 2 (`GATE_MODE=first-visit` Live Cutover & Cache Verification)
 
-1. **Switch Production to `GATE_MODE=first-visit`**: Upon explicit approval (`"When I say so"`), update production `notebook` Worker `GATE_MODE` runtime var to `"first-visit"` without rebuilding `@notebook/web` assets, execute Cloudflare edge cache purge for `/` (Dashboard Custom Purge or Cloudflare API Zone Purge if attached to a custom zone), and verify `scripts/smoke-test.mjs --base-url https://notebook.myself-manav24.workers.dev --expect-gate`.
-2. **Instant Rollback**: Set `GATE_MODE=off` cleanly in runtime config / Cloudflare Worker vars without rebuilding `@notebook/web` and purge `/`, or roll back to the previous Worker Version ID (`docs/RUNBOOK.md` §6).
+- **Worker**: `notebook` -> **https://notebook.myself-manav24.workers.dev**
+- **Updated Version ID**: `28aa36c1-570c-4c9f-a038-bf0b504e2dac` (deployed without rebuilding web assets: `No updated asset files to upload`, keeping existing immutable assets and changing `GATE_MODE` to `"first-visit"`)
+- **Cloudflare CDN / Edge Cache Status**: Inspected `/zones?account.id=445c5957b251ca87e13dd54bad52ff8f` (`zones: []`; served directly via `workers.dev` with `Cache-Control: no-cache` on `/` HTML and `Cache-Control: no-store` on `/api/config`). Custom-domain Single-URL Purge steps remain documented in [docs/RUNBOOK.md](../RUNBOOK.md) and [docs/CLOUDFLARE.md](../CLOUDFLARE.md).
+- **Live Verification Executed**:
+  - `node scripts/smoke-test.mjs --base-url https://notebook.myself-manav24.workers.dev --expect-gate` passed (`<title>404 Not Found</title>`, `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-cache`, `/api/config` `no-store` returning `gateMode: "first-visit"`, `/api/health`, `/robots.txt`, `/api/pads/*`, `/raw/*.txt`, `/export/*.zip`, cleanup deletion).
+  - Live headless Chromium smoke passed (`/` fake `404`, `Tab -> continue -> Enter`, pad create/save/reload/empty cleanup, fresh `/xyz` showing `404` gate with zero `/api/pads/*` requests).
+- **Instant Rollback**: Run `GATE_MODE=off pnpm --filter @notebook/worker build && pnpm --filter @notebook/worker exec cf deploy --prebuilt` (no `@notebook/web` rebuild needed) or roll back to Version `268376bf-dcd0-4869-b50b-de699b54a2fa` (`GATE_MODE=off`) and purge `/` if behind a custom zone.

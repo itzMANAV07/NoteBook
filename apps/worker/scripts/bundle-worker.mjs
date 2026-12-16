@@ -38,7 +38,7 @@ if (existsSync(webDistDir)) {
   cpSync(webDistDir, assetsDir, { recursive: true });
 
   const isStaging = process.env['CF_DEPLOY_TARGET'] === 'staging';
-  const defaultGateMode = isStaging ? 'first-visit' : 'off';
+  const defaultGateMode = 'first-visit';
   const gateMode = process.env['GATE_MODE'] ?? defaultGateMode;
   const gateDeeplink = process.env['GATE_DEEPLINK'] ?? 'ask';
   const gateRelockMinutes = process.env['GATE_RELOCK_MINUTES'] ?? '0';
