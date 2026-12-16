@@ -1,9 +1,22 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import type { Clock, RuntimeGateConfig } from '@notebook/shared';
 import { App } from '../App.js';
 import { LocalShellSync } from '../sync/local-shell.js';
 import { PollingSync, type VisibilitySource } from '../sync/polling-sync.js';
 import { TransportTransientError, type PadSyncTransport } from '../sync/transport.js';
+
+const GATE_OFF: RuntimeGateConfig = {
+  gateMode: 'off',
+  gateDeeplink: 'ask',
+  gateRelockMinutes: 0,
+};
+
+const GATE_FIRST_VISIT: RuntimeGateConfig = {
+  gateMode: 'first-visit',
+  gateDeeplink: 'ask',
+  gateRelockMinutes: 0,
+};
 
 const alwaysVisible: VisibilitySource = {
   isVisible: () => true,
@@ -16,7 +29,13 @@ describe('NoteBook M1/M3 Router, Sync & Editor Shell', () => {
   it('renders root landing jumper on /, validates bad inputs, and navigates to normalized pad path', () => {
     window.history.replaceState(null, '', '/');
     const emptySubpages = () => Promise.resolve([] as readonly string[]);
-    render(<App syncStrategy={new LocalShellSync()} loadSubpages={emptySubpages} />);
+    render(
+      <App
+        syncStrategy={new LocalShellSync()}
+        loadSubpages={emptySubpages}
+        initialGateConfig={GATE_OFF}
+      />,
+    );
 
     expect(window.location.pathname).toBe('/');
     expect(screen.getByRole('heading', { name: /notebook/i })).toBeInTheDocument();
@@ -44,6 +63,7 @@ describe('NoteBook M1/M3 Router, Sync & Editor Shell', () => {
       <App
         syncStrategy={new LocalShellSync()}
         loadSubpages={() => Promise.resolve([] as readonly string[])}
+        initialGateConfig={GATE_OFF}
       />,
     );
 
@@ -78,7 +98,9 @@ describe('NoteBook M1/M3 Router, Sync & Editor Shell', () => {
   it('renders InvalidPathView for reserved/illegal paths and supports returning home', () => {
     for (const badPath of ['/api/pads', '/robots.txt', '/bad path!', '/a/b/c/d/e/f/g/h/i/j/k']) {
       window.history.replaceState(null, '', badPath);
-      const { unmount } = render(<App syncStrategy={new LocalShellSync()} />);
+      const { unmount } = render(
+        <App syncStrategy={new LocalShellSync()} initialGateConfig={GATE_OFF} />,
+      );
 
       expect(screen.getByRole('heading', { name: /invalid pad path/i })).toBeInTheDocument();
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
@@ -96,7 +118,13 @@ describe('NoteBook M1/M3 Router, Sync & Editor Shell', () => {
     const stubSubpages = vi
       .fn<() => Promise<readonly string[]>>()
       .mockResolvedValue(['project/docs']);
-    render(<App syncStrategy={new LocalShellSync()} loadSubpages={stubSubpages} />);
+    render(
+      <App
+        syncStrategy={new LocalShellSync()}
+        loadSubpages={stubSubpages}
+        initialGateConfig={GATE_OFF}
+      />,
+    );
 
     expect(await screen.findByRole('link', { name: 'docs' })).toHaveAttribute(
       'href',
@@ -174,7 +202,11 @@ describe('NoteBook M1/M3 Router, Sync & Editor Shell', () => {
     });
     window.history.replaceState(null, '', '/sync-ui');
     render(
-      <App syncStrategy={sync} loadSubpages={() => Promise.resolve([] as readonly string[])} />,
+      <App
+        syncStrategy={sync}
+        loadSubpages={() => Promise.resolve([] as readonly string[])}
+        initialGateConfig={GATE_OFF}
+      />,
     );
 
     const editor = await screen.findByLabelText('Pad editor for sync-ui');
@@ -237,7 +269,11 @@ describe('NoteBook M1/M3 Router, Sync & Editor Shell', () => {
       });
       window.history.replaceState(null, '', '/retry-ui');
       render(
-        <App syncStrategy={sync} loadSubpages={() => Promise.resolve([] as readonly string[])} />,
+        <App
+          syncStrategy={sync}
+          loadSubpages={() => Promise.resolve([] as readonly string[])}
+          initialGateConfig={GATE_OFF}
+        />,
       );
 
       const editor = await screen.findByLabelText('Pad editor for retry-ui');
@@ -273,5 +309,161 @@ describe('NoteBook M1/M3 Router, Sync & Editor Shell', () => {
         Reflect.deleteProperty(navigator, 'clipboard');
       }
     }
+  });
+});
+
+describe('Disguise Gate Integration in App', () => {
+  it('blocks pad loading and sync on direct deep links until unlocked', async () => {
+    window.sessionStorage.clear();
+    window.history.replaceState(null, '', '/secret-pad');
+
+    const getPad = vi.fn<PadSyncTransport['getPad']>().mockResolvedValue({
+      changed: true,
+      body: 'loaded after gate',
+      version: 1,
+      lastUpdate: 100,
+    });
+    const savePad = vi.fn<PadSyncTransport['savePad']>();
+    const loadSubpages = vi
+      .fn<() => Promise<readonly string[]>>()
+      .mockResolvedValue([] as readonly string[]);
+    const sync = new PollingSync({ getPad, savePad }, alwaysVisible, {
+      debounceMs: 10,
+      pollIntervalMs: 60_000,
+    });
+
+    render(
+      <App syncStrategy={sync} loadSubpages={loadSubpages} initialGateConfig={GATE_FIRST_VISIT} />,
+    );
+
+    expect(document.title).toBe('404 Not Found');
+    expect(screen.getByRole('heading', { level: 1, name: '404' })).toBeInTheDocument();
+    expect(screen.getByText('This page could not be found.')).toBeInTheDocument();
+    expect(getPad).not.toHaveBeenCalled();
+    expect(loadSubpages).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText(/pad editor/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'continue' }));
+    const codeInput = screen.getByLabelText('Pad code');
+    expect(codeInput).toHaveFocus();
+
+    const form = codeInput.closest('form');
+    if (form === null) {
+      throw new Error('Expected entry form element');
+    }
+    fireEvent.change(codeInput, { target: { value: 'my-pad' } });
+    fireEvent.submit(form);
+
+    expect(window.location.pathname).toBe('/my-pad');
+    expect(window.sessionStorage.getItem('passed')).toBe('1');
+    expect(Object.keys(window.sessionStorage)).toEqual(['passed']);
+    expect(document.title).toBe('NoteBook');
+
+    const editor = await screen.findByLabelText('Pad editor for my-pad');
+    await vi.waitFor(() => {
+      expect(editor).toHaveValue('loaded after gate');
+    });
+    expect(getPad).toHaveBeenCalledWith('my-pad');
+    expect(loadSubpages).toHaveBeenCalledWith('my-pad', expect.any(AbortSignal));
+  });
+
+  it('relocks via visibilitychange timer and stops sync cleanly without keeping pad text', async () => {
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem('passed', '1');
+    window.history.replaceState(null, '', '/relock-pad');
+
+    let nowMs = 1_000_000;
+    const clock: Clock = {
+      nowMs: () => nowMs,
+      nowDate: () => new Date(nowMs),
+    };
+
+    const getPad = vi.fn<PadSyncTransport['getPad']>().mockResolvedValue({
+      changed: true,
+      body: 'private note',
+      version: 1,
+      lastUpdate: 100,
+    });
+    const sync = new PollingSync(
+      { getPad, savePad: vi.fn<PadSyncTransport['savePad']>() },
+      alwaysVisible,
+      { debounceMs: 10, pollIntervalMs: 60_000 },
+    );
+    const stopSpy = vi.spyOn(sync, 'stop');
+
+    render(
+      <App
+        syncStrategy={sync}
+        loadSubpages={() => Promise.resolve([] as readonly string[])}
+        gateClock={clock}
+        initialGateConfig={{
+          gateMode: 'first-visit',
+          gateDeeplink: 'ask',
+          gateRelockMinutes: 2,
+        }}
+      />,
+    );
+
+    const editor = await screen.findByLabelText('Pad editor for relock-pad');
+    await vi.waitFor(() => {
+      expect(editor).toHaveValue('private note');
+    });
+
+    const visibilityDescriptor = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    try {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'hidden',
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+
+      nowMs += 2 * 60_000 + 1;
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'visible',
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+
+      expect(await screen.findByRole('heading', { level: 1, name: '404' })).toBeInTheDocument();
+      expect(document.title).toBe('404 Not Found');
+      expect(window.sessionStorage.getItem('passed')).toBeNull();
+      expect(screen.queryByLabelText(/pad editor/i)).not.toBeInTheDocument();
+      expect(stopSpy).toHaveBeenCalled();
+    } finally {
+      if (visibilityDescriptor !== undefined) {
+        Object.defineProperty(document, 'visibilityState', visibilityDescriptor);
+      } else {
+        Reflect.deleteProperty(document, 'visibilityState');
+      }
+    }
+  });
+
+  it('waits for async runtime config before touching pad APIs', async () => {
+    window.sessionStorage.clear();
+    window.history.replaceState(null, '', '/wait-check');
+
+    const getPad = vi.fn<PadSyncTransport['getPad']>().mockResolvedValue({
+      changed: true,
+      body: '',
+      version: 0,
+      lastUpdate: 0,
+    });
+    const sync = new PollingSync(
+      { getPad, savePad: vi.fn<PadSyncTransport['savePad']>() },
+      alwaysVisible,
+      { debounceMs: 10, pollIntervalMs: 60_000 },
+    );
+
+    render(
+      <App
+        syncStrategy={sync}
+        loadSubpages={() => Promise.resolve([] as readonly string[])}
+        loadGateConfig={() => Promise.resolve(GATE_FIRST_VISIT)}
+      />,
+    );
+
+    expect(getPad).not.toHaveBeenCalled();
+    expect(await screen.findByRole('heading', { level: 1, name: '404' })).toBeInTheDocument();
+    expect(getPad).not.toHaveBeenCalled();
   });
 });

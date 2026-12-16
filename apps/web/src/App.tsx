@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   classifyRoute,
+  type Clock,
+  type RuntimeGateConfig,
   type SyncConflictInfo,
   type SyncStatus,
   type SyncStrategy,
@@ -12,6 +14,10 @@ import { RootLanding } from './components/RootLanding.js';
 import { SaveStatusBadge } from './components/SaveStatusBadge.js';
 import { StatusBanner } from './components/StatusBanner.js';
 import { SubpagesSidebar } from './components/SubpagesSidebar.js';
+import { GatePage } from './gate/GatePage.js';
+import type { GateSessionStorage } from './gate/gate-state.js';
+import { useGateState } from './gate/useGateState.js';
+import './gate/gate.css';
 import { PollingSync } from './sync/polling-sync.js';
 import {
   FetchPadSyncTransport,
@@ -47,12 +53,20 @@ export interface AppProps {
   readonly syncStrategy?: SyncStrategy;
   readonly loadSubpages?: SubpageLoader;
   readonly submitAbuseReport?: AbuseReportSubmitter;
+  readonly initialGateConfig?: RuntimeGateConfig;
+  readonly loadGateConfig?: () => Promise<RuntimeGateConfig>;
+  readonly gateClock?: Clock;
+  readonly gateStorage?: GateSessionStorage | null;
 }
 
 export function App({
   syncStrategy: injectedSync,
   loadSubpages,
   submitAbuseReport,
+  initialGateConfig,
+  loadGateConfig,
+  gateClock,
+  gateStorage,
 }: AppProps = {}) {
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const [themeMode, setThemeMode] = useState<ThemeMode>('system');
@@ -61,6 +75,19 @@ export function App({
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('empty');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState<SyncConflictInfo | null>(null);
+
+  const handleUnlockPath = useCallback((nextPath: string) => {
+    setPathname(nextPath);
+  }, []);
+
+  const gate = useGateState({
+    pathname,
+    onUnlockPath: handleUnlockPath,
+    ...(initialGateConfig !== undefined ? { initialGateConfig } : {}),
+    ...(loadGateConfig !== undefined ? { loadGateConfig } : {}),
+    ...(gateClock !== undefined ? { clock: gateClock } : {}),
+    ...(gateStorage !== undefined ? { storage: gateStorage } : {}),
+  });
 
   const route = useMemo(() => classifyRoute(pathname), [pathname]);
   const syncStrategy = useMemo(
@@ -79,6 +106,17 @@ export function App({
   }, []);
 
   useEffect(() => {
+    if (gate.status !== 'unlocked') {
+      document.title = '404 Not Found';
+      return;
+    }
+    document.title = 'NoteBook';
+  }, [gate.status]);
+
+  useEffect(() => {
+    if (gate.status !== 'unlocked') {
+      return;
+    }
     if (route.kind === 'root' && route.needsCanonicalRedirect) {
       window.history.replaceState(null, '', '/');
       setPathname('/');
@@ -89,7 +127,7 @@ export function App({
       window.history.replaceState(null, '', canonical);
       setPathname(canonical);
     }
-  }, [route]);
+  }, [gate.status, route]);
 
   useEffect(() => {
     if (themeMode === 'system') {
@@ -100,7 +138,7 @@ export function App({
   }, [themeMode]);
 
   useEffect(() => {
-    if (route.kind !== 'pad') {
+    if (gate.status !== 'unlocked' || route.kind !== 'pad') {
       syncStrategy.stop();
       setBody('');
       setSyncStatus('empty');
@@ -134,7 +172,7 @@ export function App({
     return () => {
       syncStrategy.stop();
     };
-  }, [route, syncStrategy]);
+  }, [gate.status, route, syncStrategy]);
 
   const navigateTo = useCallback((nextPath: string) => {
     if (nextPath !== window.location.pathname) {
@@ -153,6 +191,22 @@ export function App({
     if (clipboard !== undefined) {
       void clipboard.writeText(body).catch(() => undefined);
     }
+  }
+
+  if (gate.status === 'loading') {
+    return <main className="gate-screen" aria-busy="true" />;
+  }
+
+  if (gate.status === 'locked') {
+    return (
+      <GatePage
+        view={gate.view}
+        error={gate.error}
+        onContinue={gate.onContinue}
+        onEscape={gate.onEscape}
+        onSubmitCode={gate.onSubmitCode}
+      />
+    );
   }
 
   return (
