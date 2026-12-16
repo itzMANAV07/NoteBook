@@ -4,58 +4,53 @@
 
 ## Project Snapshot
 
-- **What it is**: Loginless, auto-saving public notepad clone of Dontpad (`NoteBook`), where normalized URL paths act as primary key, virtual folder hierarchy, and shareable link.
-- **Stack**: TypeScript (strict), Vite 8 + React 19 + `<textarea>` (`PadEditor`) + `PollingSync` (`apps/web`), Node + Fastify 5 + `@fastify/static` + `pg` 8 + `ioredis` 6 + `archiver` 8 (`apps/api`), Cloudflare Workers + Static Assets + D1 (`apps/worker`, `cf@1.1.0`, `fflate`), shared Zod 4/normalizer (`packages/shared`), PostgreSQL 17, Redis 7, pnpm 12 workspaces, Vitest 5, Playwright 1.66 + `@axe-core/playwright`, multi-stage Docker + `nginx:1.30-alpine`.
+- **What it is**: Loginless, auto-saving public notepad clone of Dontpad (`NoteBook`), where normalized URL paths act as primary key, virtual folder hierarchy, and shareable link, protected by an optional client-side Disguise Gate (`Section 15`).
+- **Stack**: TypeScript (strict), Vite 8 + React 19 + `<textarea>` (`PadEditor`) + `PollingSync` + `GatePage` (`apps/web`), Node + Fastify 5 + `@fastify/static` + `pg` 8 + `ioredis` 6 + `archiver` 8 (`apps/api`), Cloudflare Workers + Static Assets + D1 (`apps/worker`, `cf@1.1.0`, `fflate`), shared Zod 4/normalizer (`packages/shared`), PostgreSQL 17, Redis 7, pnpm 12 workspaces, Vitest 5, Playwright 1.66 + `@axe-core/playwright`, multi-stage Docker + `nginx:1.30-alpine`.
 - **Hosting targets**:
   - Docker + `docker-compose.prod.yml` (`nginx:1.30-alpine`, `migrate`, `api`, `postgres:17-alpine`, `redis:7.4-alpine`).
-  - Cloudflare Workers + Static Assets + D1 (`apps/worker`): live D1 database `notebook-db` (`f390adeb-3b8f-4112-877d-67e4de6914f7`) provisioned & migrated on account `445c5957b251ca87e13dd54bad52ff8f` (`myself-manav.workers.dev`); `cf deploy --prebuilt --dry-run` verified (`awaiting cf auth login` or `CLOUDFLARE_API_TOKEN` for live upload).
+  - Cloudflare Workers + Static Assets + D1 (`apps/worker`):
+    - **Production**: Worker `notebook`, D1 `notebook-db` (`f390adeb-3b8f-4112-877d-67e4de6914f7`), currently running pre-gate build (`GATE_MODE=off` default configured for initial post-approval promotion).
+    - **Staging**: Worker `notebook-staging` (`https://notebook-staging.myself-manav24.workers.dev`, Version `d5f3352f-9c6f-46cb-946b-4ea5bf178628`), D1 `notebook-db-staging` (`a3746892-84af-40e6-a4ae-5c81be15cd0d`), live with `GATE_MODE=first-visit`, `GATE_DEEPLINK=ask`, `GATE_RELOCK_MINUTES=0`.
 
 ## Current State
 
-- **Completed milestones**: **M0–M6** plus **`@notebook/worker`** Cloudflare D1/Assets adapter ready for final authenticated `cf deploy`.
-- **Local preview**: Running rebuilt M6 build on `http://127.0.0.1:3000` (with `CoalescingPadRepository` + `InMemoryWriteBufferStore` + `MetricsRegistry`, outside sandbox, verified via `scripts/smoke-test.mjs` and `/api/metrics`).
-- **Remaining / Stretch**:
-  - Live Cloudflare Worker upload requires local `pnpm --filter @notebook/worker exec cf auth login` (interactive browser OAuth) or `CLOUDFLARE_API_TOKEN`.
-  - `M7 Stretch` (`Yjs` CRDT WebSocket sync & client-side `#key` WebCrypto AES-256-GCM encryption) intentionally deferred outside M0–M6 scope.
+- **Completed milestones**: **M0–M6**, **`@notebook/worker`**, and **Section 15 Disguise Gate (`feat/disguise-gate`)** deployed and verified on Cloudflare **staging**.
+- **Pending human gate**: Production Worker rollout (`GATE_MODE=off` no-regression -> `GATE_MODE=first-visit` + `/` cache purge) and `feat/disguise-gate` merge to `main` await explicit user approval.
+- **Stretch / CI-only**:
+  - `M7 Stretch` (`Yjs` CRDT WebSocket sync & client-side `#key` WebCrypto AES-256-GCM encryption) intentionally deferred outside M0–M6 + Section 15 scope.
   - Real PostgreSQL + Redis integration tests, Semgrep (`g2-semgrep`), `gitleaks`, and Docker/Trivy `g6-docker-and-trivy` execute in GitHub Actions (Docker, `psql`, `semgrep`, and `gitleaks` are absent locally on Windows).
 
 ## Working Commands
 
-- `pnpm --offline -r test:coverage` — verified green across all 4 workspaces (`@notebook/shared` `18/18` @ `98.33%` lines, `@notebook/web` `28/28` @ `96.56%` lines, `@notebook/api` `39/39` @ `93.50%` lines, `@notebook/worker` `7/7` @ `95.11%` lines / `87.90%` branches).
+- `pnpm --offline -r test:coverage` — verified green across all 4 workspaces (`@notebook/shared` `20/20` @ `98.7%` lines, `@notebook/web` `45/45` @ `94.32%` lines, `@notebook/api` `40/40` @ `93.63%` lines, `@notebook/worker` `7/7` @ `95.16%` lines / `88.12%` branches).
 - `pnpm --offline format:check` & `pnpm --offline lint` & `pnpm --offline typecheck` — verified green (`0` errors, `0` warnings across all workspaces + `e2e/` + `scripts/`).
-- `pnpm --offline -r build && pnpm --offline check:bundle` — verified green (`99,045 B` gzipped JS vs `122,880 B` G5 cap; Worker Build Output `v1` `468.46 KiB` / `101.26 KiB` gzipped).
-- `pnpm --offline --filter @notebook/worker exec cf deploy --prebuilt --dry-run` — verified green (`env.DB (notebook-db)` + `env.ASSETS`).
-- `pnpm --offline e2e` — verified green (`8/8` Chromium E2E + `@axe-core/playwright` WCAG 2.2 AA tests via `e2e/global-setup.ts`).
-- `node scripts/smoke-test.mjs --base-url http://127.0.0.1:3000` — verified green against local preview (`GET /api/health`, `/robots.txt`, `/` SPA, save/read pad, `/raw/*.txt`, `/export/*.zip`, delete pad, security headers).
-- `pnpm audit --audit-level=high` — exits `0` (`0` high/critical; `2` upstream moderate advisories).
+- `pnpm --offline -r build && pnpm --offline check:bundle` — verified green (`101,022 B` gzipped JS vs `122,880 B` G5 cap; staging Worker `469.43 KiB` / `101.55 KiB` gzipped).
+- `pnpm --offline e2e` — verified green (`12/12` Chromium E2E + `@axe-core/playwright` WCAG 2.2 AA tests: `4` Disguise Gate + `8` M3–M5 specs).
+- `node scripts/smoke-test.mjs --base-url https://notebook-staging.myself-manav24.workers.dev --expect-gate` — verified green against live Cloudflare staging.
 
 ## Conventions That Are Easy to Forget
 
-- Follow five-role order per milestone (`Designer -> Architect -> Developer -> QA -> Deployer`), writing handoffs under `docs/handoffs/`.
+- Follow five-role order (`Designer -> Architect -> Developer -> QA -> Deployer`), writing handoffs under `docs/handoffs/`.
 - Never install a package, skill, or MCP server without adding it to `docs/SKILLS_MCP_AUDIT.md` first.
-- All pad content and paths must be rendered strictly as text (no `dangerouslySetInnerHTML`, no `fs` path joining from user input).
-- Every `references/` doc must carry `Source URL(s)`, `Retrieval date`, `Library / Spec version`, and `Verified` header lines.
-- Use `SubmitEvent<HTMLFormElement>` instead of deprecated `FormEvent` with `@types/react@19.3.4`.
+- All pad content and paths must be rendered strictly as text (`no dangerouslySetInnerHTML`, `no` filesystem path joining from user input).
+- Runtime gate configuration (`GATE_MODE`, `GATE_DEEPLINK`, `GATE_RELOCK_MINUTES`) flows exclusively via `GET /api/config` (`no-store`) and HTML responses carry `Cache-Control: no-cache`; never bake `GATE_*` into Vite build env.
+- While gated/loading, never call `/api/pads/*` or `/api/subpages/*`, never push `404` into browser history (`replaceState` on unlock), and store at most `sessionStorage['passed'] = '1'` (`nothing` in `strict`).
+- Use `SyntheticEvent<HTMLFormElement>` / `SubmitEvent<HTMLFormElement>` instead of deprecated `FormEvent` with `@types/react@19.3.4`.
 - Store/compare exact integer `updated_at_ms BIGINT` for conditional polling (`ADR-011`) and convert `pg` `BIGINT` string returns via `Number(...)`.
-- Under `@typescript-eslint/unbound-method`, extract `vi.fn()` helpers cleanly and parameterize Vitest mocks (`vi.fn<Interface['method']>(...)`) so ESLint `strictTypeChecked` passes with zero `any`.
 
 ## Gotchas
 
-- **PostgreSQL `LIKE` with `_`**: `_` is a valid path character AND a single-char `LIKE` wildcard; always escape `\`, `%`, `_` (`ESCAPE '\'`) or use `starts_with()` with `text_pattern_ops` (`ADR-003`).
-- **Coalesced monotonic versions**: `CoalescingPadRepository` passes `targetVersion` to `PostgresPadRepository.savePad` so N Redis-buffered edits flush in one SQL `INSERT`/`UPDATE` without losing `409 Conflict` monotonic versioning (`ADR-018`).
-- **Polling payload**: Conditional `GET` with `lastUpdate` returns `{ changed: false }` **without** resending `body` when unchanged (and when `lastUpdate === 0` on absent pads).
-- **Empty pads & lazy provisioning**: Do not insert a DB row when visiting an empty pad; saving empty text deletes the row.
-- **`archiver@8.0.0` streaming**: Uses named `ZipArchive`; call `void archive.finalize().catch(...)` and pass `archive` directly to Fastify `reply.send(archive)` rather than awaiting `finalize()` pre-send (`ADR-015`).
-- **Strict CSP (`style-src 'self'`)**: Never use inline React `style={{...}}` attributes in components; add CSS utility classes in `tokens.css` so browsers emit zero CSP violations (`ADR-017`).
-- **Playwright `webServer` on Windows sandbox**: `e2e/global-setup.ts` starts/closes Fastify in-process (`startE2EServer()`) to avoid `taskkill /T /F` hangs in the Windows command sandbox.
-- **pnpm v12 offline sandbox & build scripts**: Pass `--offline` inside the no-network sandbox; root `typecheck` compiles `packages/shared` and `apps/api` before running `pnpm -r typecheck`.
-- **Missing local binaries**: `docker`, `psql`, `semgrep`, and `gitleaks` are absent on Windows `PATH`; CI runs those jobs on Ubuntu (`postgres:17-alpine`, `redis:7.4-alpine`, `semgrep/semgrep`, Trivy).
+- **React state & synchronous clocks (`useGateState`)**: Never run `clock.nowMs()` or side effects inside React `setState(prev => ...)` updaters; maintain a `stateRef` updated synchronously at event dispatch so rapid `visibilitychange` bursts measure exact elapsed time cleanly.
+- **CSS underline-only focus on `<input class="gate-input">`**: Override `:focus-visible` with `outline: none; border-bottom-width: 2px;` on `.gate-input` while retaining `2px solid` `3px`-offset outlines on `.gate-continue` and `.gate-open`.
+- **PostgreSQL `LIKE` with `_`**: `_` is a valid path character AND a single-char `LIKE` wildcard; escape `\`, `%`, `_` (`ESCAPE '\'`) or use `starts_with()` (`ADR-003`).
+- **`archiver@8.0.0` streaming**: Call `void archive.finalize().catch(...)` and pass `archive` directly to Fastify `reply.send(archive)` (`ADR-015`).
+- **Strict CSP (`style-src 'self'`)**: Never use inline React `style={{...}}` attributes in components (`ADR-017`).
+- **Playwright `webServer` on Windows sandbox**: `e2e/global-setup.ts` starts/closes Fastify in-process (`startE2EServer()`).
+- **pnpm v12 offline sandbox**: Pass `--offline` inside the no-network sandbox.
+- **Missing local binaries**: `docker`, `psql`, `semgrep`, and `gitleaks` are absent on Windows `PATH`; CI runs those jobs on Ubuntu.
 
 ## Glossary
 
-- **pad**: A collaborative plain-text document addressed by a normalized URL path.
-- **path**: Canonical lowercase slash-separated pad identifier and primary key (`a-z0-9-_/`, max depth 10, max length 255).
-- **parent_path**: Immediate parent folder path of a pad (empty string `""` for top-level pads), indexed for sidebar subpage queries.
-- **lastUpdate**: Server modification timestamp (epoch ms) sent by polling clients to avoid re-downloading unchanged pad bodies.
-- **version**: Monotonically increasing per-pad integer revision used for optimistic concurrency (`409 Conflict` on mismatch).
-- **lazy provisioning**: Deferring database row creation until non-empty content is saved; deleting the row if saved content becomes empty.
+- **Disguise Gate**: Optional client-side `404 Not Found` entry cover (`GATE_MODE`, `GATE_DEEPLINK`, `GATE_RELOCK_MINUTES`) backed by `normalizePath` (`ADR-021`); disguise only, not access-control security.
+- **pad / path / parent_path**: Collaborative plain-text document, canonical lowercase slash-separated key (`a-z0-9-_/`, max depth 10, max length 255), and immediate parent path (`""` for root-level pads).
+- **lastUpdate / version / lazy provisioning**: Server epoch-ms polling token, optimistic-concurrency revision (`409` on mismatch), and deferred row insert/empty-delete lifecycle.

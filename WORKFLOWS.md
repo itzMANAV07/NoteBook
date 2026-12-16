@@ -34,6 +34,7 @@
   5. Export -> `/raw/{path}.txt` returns plain text with `nosniff`; `/export/{path}.zip` streams valid archive with safe entry names.
   6. Empty pad -> saving empty text removes row / does not store an empty row in Postgres.
   7. Accessibility pass -> `AxeBuilder` (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22a`, `wcag22aa`), keyboard-only navigation, `200%` zoom, light/dark themes, `prefers-reduced-motion`.
+  8. Disguise Gate (`Section 15`) -> fresh context `404` & zero pad API requests until unlocked, keyboard `Tab -> continue -> entry -> Esc`, `first-visit` vs `strict` session flags, `GATE_DEEPLINK` (`ask` vs `pass`), `GATE_RELOCK_MINUTES` visibility timeout, browser Back safety, monochrome dark/light `>= 4.5:1` contrast, `Cache-Control: no-cache` on root HTML + `Cache-Control: no-store` on `/api/config`.
 
 ---
 
@@ -55,12 +56,13 @@
    - Scan image with Trivy (`aquasecurity/trivy-action`) — zero high/critical CVEs allowed.
 3. **Staging deployment & smoke tests**:
    - Run forward-only database migrations **before** starting new container revision.
-   - Deploy to staging behind Cloudflare (TLS, WAF, edge rate limits, proxy 512 KB cap).
-   - Run automated smoke test: create pad -> read pad -> export `.zip` -> assert security headers (`CSP`, `X-Content-Type-Options: nosniff`, `X-Robots-Tag: noindex`, `Referrer-Policy`).
-4. **Human approval gate**: Stop and wait for explicit human approval before promoting to production.
-5. **Rollback procedure**:
-   - Redeploy previous verified immutable container image tag immediately.
-   - All schema migrations must remain backward-compatible for at least one prior release so rollbacks do not break queries.
+   - Deploy to staging behind Cloudflare (or Cloudflare Worker staging `notebook-staging` via `CF_DEPLOY_TARGET=staging` with `GATE_MODE=first-visit`).
+   - Run automated smoke test: `node scripts/smoke-test.mjs --base-url https://<staging-url> --expect-gate` to assert `404 Not Found` HTML title, `Cache-Control: no-cache` on `/`, `GET /api/config` (`no-store`), `/api/*`, `/raw/*.txt`, `/export/*.zip`, security headers (`CSP`, `X-Content-Type-Options: nosniff`, `X-Robots-Tag: noindex`, `Referrer-Policy`), and cleanup deletion.
+4. **Human approval gate**: Stop and wait for explicit human approval before promoting to production (initial production deploy uses `GATE_MODE=off`; promote to `GATE_MODE=first-visit` only after explicit approval, then purge `/` in Cloudflare cache).
+5. **Rollback procedure (Disguise Gate & Application)**:
+   - **Instant runtime gate disable (zero rebuild)**: Set `GATE_MODE=off` and restart the API container (`docker compose -f docker-compose.prod.yml up -d api`) or update the Cloudflare Worker runtime variable (`GATE_MODE=off` / `cf workers ...` or redeploy) and purge Cloudflare edge cache for `/`.
+   - **Application version rollback**: Redeploy previous verified immutable container image tag (`apps/api`) or previous Cloudflare Worker Version ID immediately.
+   - All schema migrations remain backward-compatible across release windows so rollbacks do not break queries.
 
 ---
 

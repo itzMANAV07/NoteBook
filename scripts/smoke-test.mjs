@@ -22,6 +22,16 @@ function assert(condition, message) {
   }
 }
 
+function resolveExpectedGateMode() {
+  if (process.argv.includes('--expect-gate')) {
+    return 'gated';
+  }
+  if (process.argv.includes('--expect-open')) {
+    return 'open';
+  }
+  return 'any';
+}
+
 function assertSecurityHeaders(headers, context) {
   assert(
     headers.get('x-content-type-options') === 'nosniff',
@@ -61,11 +71,55 @@ async function run() {
   const robotsText = await robotsRes.text();
   assert(robotsText.includes('Disallow: /'), 'GET /robots.txt missing Disallow: /');
 
+  const expectGate = resolveExpectedGateMode();
+
   const spaRes = await fetch(`${baseUrl}/`);
   assert(spaRes.status === 200, `GET / returned ${String(spaRes.status)}`);
   const spaType = spaRes.headers.get('content-type') ?? '';
   assert(spaType.includes('text/html'), `GET / expected text/html, got ${spaType}`);
+  const spaCache = spaRes.headers.get('cache-control') ?? '';
+  assert(
+    spaCache.includes('no-cache'),
+    `GET / expected Cache-Control to include no-cache, got "${spaCache}"`,
+  );
   assertSecurityHeaders(spaRes.headers, 'GET /');
+  const spaHtml = await spaRes.text();
+  assert(spaHtml.includes('noindex, nofollow'), 'GET / HTML missing meta robots noindex, nofollow');
+  if (expectGate === 'gated') {
+    assert(
+      spaHtml.includes('<title>404 Not Found</title>'),
+      'GET / HTML expected <title>404 Not Found</title> while gated',
+    );
+  }
+
+  const configRes = await fetch(`${baseUrl}/api/config`);
+  assert(configRes.status === 200, `GET /api/config returned ${String(configRes.status)}`);
+  const configCache = configRes.headers.get('cache-control') ?? '';
+  assert(
+    configCache.includes('no-store'),
+    `GET /api/config expected Cache-Control: no-store, got "${configCache}"`,
+  );
+  assertSecurityHeaders(configRes.headers, 'GET /api/config');
+  const configJson = await configRes.json();
+  assert(
+    typeof configJson === 'object' &&
+      configJson !== null &&
+      'gateMode' in configJson &&
+      'gateDeeplink' in configJson &&
+      'gateRelockMinutes' in configJson,
+    'GET /api/config returned unexpected schema',
+  );
+  if (expectGate === 'gated') {
+    assert(
+      configJson.gateMode !== 'off',
+      `GET /api/config expected active gate mode, got ${String(configJson.gateMode)}`,
+    );
+  } else if (expectGate === 'open') {
+    assert(
+      configJson.gateMode === 'off',
+      `GET /api/config expected GATE_MODE=off, got ${String(configJson.gateMode)}`,
+    );
+  }
 
   const saveRes = await fetch(`${baseUrl}/api/pads/${smokePath}`, {
     method: 'POST',
