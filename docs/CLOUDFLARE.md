@@ -25,13 +25,13 @@ This runbook documents the required Cloudflare edge settings placed in front of 
 
 Because URLs are mutable collaborative pads and the SPA falls back on arbitrary non-reserved paths:
 
-| Path Pattern                    | Edge Cache Rule                          | Rationale                                                                   |
-| :------------------------------ | :--------------------------------------- | :-------------------------------------------------------------------------- |
-| `/api/*`                        | **Bypass Cache**                         | Live pad reads, optimistic-concurrency writes, subpages, and health/metrics |
-| `/raw/*`                        | **Bypass Cache**                         | Live `text/plain` exports of pads                                           |
-| `/export/*`                     | **Bypass Cache**                         | Live streaming `.zip` tree exports                                          |
-| `/assets/*`                     | **Cache Everything** (Edge TTL `1 year`) | Vite content-hashed static JS/CSS bundles (`immutable`)                     |
-| `/*` (SPA HTML & `/robots.txt`) | **Bypass Cache**                         | Always serve current `index.html` asset hashes immediately after rollout    |
+| Path Pattern                    | Edge Cache Rule                          | Rationale                                                                        |
+| :------------------------------ | :--------------------------------------- | :------------------------------------------------------------------------------- |
+| `/api/*`                        | **Bypass Cache**                         | Live pad reads, runtime `/api/config` (`no-store`), subpages, and health/metrics |
+| `/raw/*`                        | **Bypass Cache**                         | Live `text/plain` exports of pads                                                |
+| `/export/*`                     | **Bypass Cache**                         | Live streaming `.zip` tree exports                                               |
+| `/assets/*`                     | **Cache Everything** (Edge TTL `1 year`) | Vite content-hashed static JS/CSS bundles (`immutable`)                          |
+| `/*` (SPA HTML & `/robots.txt`) | **Bypass Cache** (`no-cache`)            | Always serve current `index.html` asset hashes & headers cleanly                 |
 
 ## 4. WAF & Rate-Limit Alignment
 
@@ -49,11 +49,21 @@ NoteBook also ships a dedicated zero-server Cloudflare Worker adapter (`@noteboo
    ```sh
    pnpm --filter @notebook/worker exec cf auth login
    ```
-2. **Build & Deploy Worker + Static Assets**:
+2. **Build & Deploy Staging (`GATE_MODE=first-visit`)**:
+   - Staging Worker: `notebook-staging` (`https://notebook-staging.myself-manav24.workers.dev`), backed by staging D1 `notebook-db-staging` (`a3746892-84af-40e6-a4ae-5c81be15cd0d`).
+   ```sh
+   CF_DEPLOY_TARGET=staging pnpm --filter @notebook/worker deploy
+   node scripts/smoke-test.mjs --base-url https://notebook-staging.myself-manav24.workers.dev --expect-gate
+   ```
+3. **Build & Deploy Production (`GATE_MODE=first-visit` default, or `GATE_MODE=off` for instant open rollback)**:
    ```sh
    pnpm --filter @notebook/worker deploy
+   node scripts/smoke-test.mjs --base-url https://notebook.myself-manav24.workers.dev --expect-gate
    ```
-3. **Verify Live Deployment**:
+   To disable the gate without rebuilding `@notebook/web`:
    ```sh
-   node scripts/smoke-test.mjs --base-url https://notebook.myself-manav24.workers.dev
+   GATE_MODE=off pnpm --filter @notebook/worker build && pnpm --filter @notebook/worker exec cf deploy --prebuilt
+   node scripts/smoke-test.mjs --base-url https://notebook.myself-manav24.workers.dev --expect-open
    ```
+4. **Cloudflare Cache Purge for `/` After Mode Switch / Rollback**:
+   - Whenever switching `GATE_MODE` on a custom domain (`off` <-> `first-visit`), purge `/` at Cloudflare edge (Caching -> Configuration -> Custom Purge -> `https://<domain>/`) so edge caches revalidate `Cache-Control: no-cache` immediately alongside `GET /api/config` (`no-store`).

@@ -65,3 +65,18 @@ Because database migrations preserve backward compatibility across release `n` a
    ```
 3. Re-run `node scripts/smoke-test.mjs --base-url https://<prod-url>`.
 4. Do **not** drop columns or execute destructive down-migrations unless recovering from an explicit pre-verified backup.
+
+---
+
+## 6. Disguise Gate Runtime Control, Cache Purge & Instant Rollback
+
+`GATE_MODE`, `GATE_DEEPLINK`, and `GATE_RELOCK_MINUTES` are read at **runtime** (`GET /api/config`, `Cache-Control: no-store`) and HTML documents (`/`) are served with `Cache-Control: no-cache` so mode changes take effect without rebuilding web assets:
+
+1. **Instant Rollback to Open App (`GATE_MODE=off`)**:
+   - **Container / Node API**: Set `GATE_MODE=off` in `.env` / runtime environment and restart `api` (`docker compose -f docker-compose.prod.yml up -d api`).
+   - **Cloudflare Worker**: Update Worker runtime var `GATE_MODE="off"` (or run `GATE_MODE=off pnpm --filter @notebook/worker build && pnpm --filter @notebook/worker exec cf deploy --prebuilt`) without rebuilding `@notebook/web`.
+2. **Purge Cloudflare Edge Cache for `/`**:
+   - When fronted by a custom Cloudflare zone, execute a **Single-URL Cache Purge** for `https://<domain>/` (Cloudflare Dashboard -> Caching -> Configuration -> Custom Purge, or `POST /zones/<zone_id>/purge_cache` with `{ "files": ["https://<domain>/"] }`) so edge proxies never serve a stale gated/ungated HTML header across cutovers.
+3. **Verify Live Mode**:
+   - Expecting gate active (`first-visit` / `strict`): `node scripts/smoke-test.mjs --base-url https://<env-url> --expect-gate`
+   - Expecting gate off (`GATE_MODE=off`): `node scripts/smoke-test.mjs --base-url https://<env-url> --expect-open`

@@ -190,6 +190,18 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
 - **Alternatives considered**: Rewriting `apps/api` to Cloudflare Workers-only (would break M2–M6 PostgreSQL/Redis integration contracts); Cloudflare Containers (requires local Docker engine and external Postgres/Redis strings).
 - **Consequences**: Both Docker/PostgreSQL (`apps/api`) and zero-server Cloudflare Workers + D1 (`apps/worker`) deployments share one `@notebook/shared` + `@notebook/web` codebase.
 
+## ADR-021 Client-side Disguise Gate state machine, runtime `/api/config`, HTML `no-cache` headers, and `GATE_MODE=off` rollback
+
+- **Status**: accepted
+- **Date**: 2026-12-16
+- **Context**: Section 15 ([docs/gate-spec.md](docs/gate-spec.md)) adds a fake-`404` Disguise Gate with hidden code entry reusing `PathNormalizer`, runtime configurability (`GATE_MODE`, `GATE_DEEPLINK`, `GATE_RELOCK_MINUTES`) across both `apps/api` and `apps/worker`, zero pad leaks while gated, no browser Back-button return to `404`, and `no-cache` root HTML delivery. _(Numbered `ADR-021` rather than `ADR-009` because `ADR-001`–`ADR-020` already exist in this file.)_
+- **Decision**:
+  1. Model the gate as a pure reducer (`useGateState` over `gate-state.ts`) supporting `notfound` -> `entry` -> `replaceState` pad navigation using `@notebook/shared`'s `normalizePath`, keeping `<title>404 Not Found</title>` in `index.html` and withholding `<PadEditor>` mount and `/api/pads/*` fetches until unlocked.
+  2. Deliver runtime gate settings via identical read-only `GET /api/config` endpoints (`200`, `Cache-Control: no-store`) in `apps/api` and `apps/worker` rather than inline `<script>` injection so zero-inline CSP (`script-src 'self'`) stays intact.
+  3. Serve root/SPA `index.html` with `Cache-Control: no-cache` in both runtimes while keeping `/assets/*` immutable caching, write strictly `sessionStorage.setItem('passed', '1')` in `first-visit`/`root-only` (nothing in `strict`), and track visibility relock via `visibilitychange` + injectable `Clock`.
+- **Alternatives considered**: Inline `<script>` config injection into `index.html` (violates strict CSP without nonce/hash generation on every HTML response); build-time Vite `VITE_*` variables (forbidden by §15.8 because toggling requires rebuild instead of config/variable change).
+- **Consequences**: Instant runtime toggling and rollback via `GATE_MODE=off`, identical behavior across Docker/Node and Cloudflare Workers, zero DB/API breaking changes, and full unit + Playwright/axe testability.
+
 ---
 
 ## Iteration Log
@@ -271,3 +283,13 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
   1. `cf build` delegates bundling to `@cloudflare/vite-plugin` or `wrangler`, whereas emitting Build Output Specification `v1` (`config.json` + `worker.config.json` + `bundle/worker.js` + `assets/`) directly in `bundle-worker.mjs` passes `cf deploy --prebuilt --dry-run` (`468.46 KiB` / `101.26 KiB` gzipped) with zero extra framework plugins.
   2. Cloudflare MCP `execute` restricts outbound `fetch` strictly to `api.cloudflare.com`, while `cf auth whoami` confirmed local `cf` CLI is not yet interactively signed in (and `CLOUDFLARE_API_TOKEN` is unset), blocking final remote `cf deploy --prebuilt` upload until user authentication completes.
 - **What changed**: Added `ADR-020`, `apps/worker`, `.github/workflows/deploy-cloudflare.yml`, updated `docs/CLOUDFLARE.md`, `docs/SKILLS_MCP_AUDIT.md`, and `MEMORY.md`.
+
+### 2026-12-16 — Section 15 Disguise Gate
+
+- **What was tried**: Implemented Section 15 (`docs/gate-spec.md`) on branch `feat/disguise-gate` across `@notebook/shared` (`RuntimeGateConfigSchema`, `DEFAULT_RUNTIME_GATE_CONFIG`, `parseRuntimeGateConfig`), `apps/api` & `apps/worker` (`GET /api/config` `no-store`, `Cache-Control: no-cache` on root HTML, staging Worker `notebook-staging` + `notebook-db-staging`), `apps/web` (`gate-state.ts`, `useGateState.ts`, `GatePage`, `FakeNotFound`, `CodeEntry`, `gate.css`, `<title>404 Not Found</title>`), `e2e/tests/gate.spec.ts`, `README.md`, `WORKFLOWS.md`, `docs/RUNBOOK.md`, `docs/CLOUDFLARE.md`, and `scripts/smoke-test.mjs`.
+- **What failed / surprised**:
+  1. Staging Worker deployment required separate staging D1 isolation (`notebook-db-staging`, UUID `a3746892-84af-40e6-a4ae-5c81be15cd0d`) so staging gate smoke tests do not touch production D1 (`notebook-db`).
+  2. Storing mutable state transitions inside a React `setState(prev => ...)` updater caused `visibilitychange` relock timing under synchronous event bursts to evaluate `clock.nowMs()` lazily at render time; holding an imperative `stateRef` alongside `setGateState` fixed synchronous clock capture and kept side effects out of React updaters.
+  3. `@types/react@19.3.4` deprecated `FormEvent` in `CodeEntry.tsx` -> switched to `SyntheticEvent<HTMLFormElement>`, and `@notebook/shared` omits `SystemClock` value export -> `useGateState.ts` uses local `BROWSER_SYSTEM_CLOCK`.
+  4. Chromium rendered a default rectangular `:focus-visible` ring around `<input class="gate-input">` on auto-focus; styling `.gate-input:focus, .gate-input:focus-visible` with `outline: none; border-bottom-width: 2px;` preserved pure underline-only aesthetics while keeping `2px solid` `3px`-offset focus outlines on `continue` and `open`.
+- **What changed**: Accepted `ADR-021`, provisioned and migrated `notebook-db-staging`, deployed `notebook-staging` (`GATE_MODE=first-visit`), and verified live HTTP + browser smoke checks cleanly prior to human approval for production.

@@ -62,6 +62,15 @@ describe('MetricsRegistry, Prometheus /api/metrics, and /api/health readiness', 
     expect(degraded.statusCode).toBe(503);
     expect(degraded.json()).toEqual({ ok: false });
 
+    const configRes = await app.inject({ method: 'GET', url: '/api/config' });
+    expect(configRes.statusCode).toBe(200);
+    expect(configRes.headers['cache-control']).toBe('no-store');
+    expect(configRes.json()).toEqual({
+      gateMode: 'first-visit',
+      gateDeeplink: 'ask',
+      gateRelockMinutes: 0,
+    });
+
     await app.close();
   });
 });

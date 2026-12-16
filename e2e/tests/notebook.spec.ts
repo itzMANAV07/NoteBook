@@ -10,6 +10,21 @@ async function assertWcagClean(page: Page): Promise<void> {
 }
 
 test.describe('NoteBook M3 Sync, Conflict, Offline & WCAG 2.2 AA', () => {
+  test.beforeEach(async ({ context }) => {
+    await context.route('**/api/config', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json; charset=utf-8',
+        headers: { 'Cache-Control': 'no-store' },
+        body: JSON.stringify({
+          gateMode: 'off',
+          gateDeeplink: 'ask',
+          gateRelockMinutes: 0,
+        }),
+      });
+    });
+  });
+
   test('opens pad, autosaves, and persists content across reload', async ({ page }) => {
     await page.goto('/e2e-persist');
     const editor = page.getByLabel('Pad editor for e2e-persist');
@@ -112,6 +127,7 @@ test.describe('NoteBook M3 Sync, Conflict, Offline & WCAG 2.2 AA', () => {
   }) => {
     await page.goto('/e2e-offline');
     await expect(page.getByRole('status')).toHaveText(/empty pad/i);
+    await expect(page.getByText(/no subpages yet/i)).toBeVisible();
 
     await context.setOffline(true);
     const editor = page.getByLabel('Pad editor for e2e-offline');
@@ -152,8 +168,9 @@ test.describe('NoteBook M3 Sync, Conflict, Offline & WCAG 2.2 AA', () => {
 
     // Keyboard-only skip link check
     await page.reload();
-    await page.keyboard.press('Tab');
     const skipLink = page.getByRole('link', { name: /skip to pad editor/i });
+    await expect(skipLink).toBeAttached();
+    await page.keyboard.press('Tab');
     await expect(skipLink).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.getByLabel('Pad editor for e2e-a11y')).toBeFocused();

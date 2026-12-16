@@ -37,6 +37,30 @@ if (existsSync(webDistDir)) {
   cpSync(outfile, resolve(bundleDir, 'worker.js'));
   cpSync(webDistDir, assetsDir, { recursive: true });
 
+  const isStaging = process.env['CF_DEPLOY_TARGET'] === 'staging';
+  const defaultGateMode = 'first-visit';
+  const gateMode = process.env['GATE_MODE'] ?? defaultGateMode;
+  const gateDeeplink = process.env['GATE_DEEPLINK'] ?? 'ask';
+  const gateRelockMinutes = process.env['GATE_RELOCK_MINUTES'] ?? '0';
+
+  const stagingD1Id =
+    process.env['CLOUDFLARE_STAGING_D1_ID'] !== undefined &&
+    process.env['CLOUDFLARE_STAGING_D1_ID'] !== ''
+      ? process.env['CLOUDFLARE_STAGING_D1_ID']
+      : 'a3746892-84af-40e6-a4ae-5c81be15cd0d';
+
+  const dbBinding = isStaging
+    ? {
+        type: 'd1',
+        name: 'notebook-db-staging',
+        id: stagingD1Id,
+      }
+    : {
+        type: 'd1',
+        name: 'notebook-db',
+        id: 'f390adeb-3b8f-4112-877d-67e4de6914f7',
+      };
+
   const rootConfig = {
     settings: {
       accountId: '445c5957b251ca87e13dd54bad52ff8f',
@@ -47,7 +71,7 @@ if (existsSync(webDistDir)) {
   };
 
   const workerConfig = {
-    name: 'notebook',
+    name: isStaging ? 'notebook-staging' : 'notebook',
     compatibilityDate: '2026-12-15',
     compatibilityFlags: ['nodejs_compat'],
     workersDev: true,
@@ -67,13 +91,21 @@ if (existsSync(webDistDir)) {
       },
     },
     env: {
-      DB: {
-        type: 'd1',
-        name: 'notebook-db',
-        id: 'f390adeb-3b8f-4112-877d-67e4de6914f7',
-      },
+      DB: dbBinding,
       ASSETS: {
         type: 'assets',
+      },
+      GATE_MODE: {
+        type: 'text',
+        value: gateMode,
+      },
+      GATE_DEEPLINK: {
+        type: 'text',
+        value: gateDeeplink,
+      },
+      GATE_RELOCK_MINUTES: {
+        type: 'text',
+        value: gateRelockMinutes,
       },
     },
     manifest: {
@@ -90,5 +122,7 @@ if (existsSync(webDistDir)) {
     resolve(defaultWorkerDir, 'worker.config.json'),
     JSON.stringify(workerConfig, null, 2),
   );
-  process.stdout.write(`Prepared Cloudflare Build Output v1 -> ${outputV1}\n`);
+  process.stdout.write(
+    `Prepared Cloudflare Build Output v1 (${workerConfig.name}, GATE_MODE=${gateMode}) -> ${outputV1}\n`,
+  );
 }

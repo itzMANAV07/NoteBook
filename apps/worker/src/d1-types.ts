@@ -29,4 +29,7 @@ export interface WorkerEnv {
   readonly ASSETS: AssetsFetcher;
   readonly ABUSE_IP_SALT?: string | undefined;
   readonly PAD_TTL_DAYS?: string | undefined;
+  readonly GATE_MODE?: string | undefined;
+  readonly GATE_DEEPLINK?: string | undefined;
+  readonly GATE_RELOCK_MINUTES?: string | undefined;
 }
