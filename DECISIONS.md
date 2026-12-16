@@ -190,6 +190,18 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
 - **Alternatives considered**: Rewriting `apps/api` to Cloudflare Workers-only (would break M2–M6 PostgreSQL/Redis integration contracts); Cloudflare Containers (requires local Docker engine and external Postgres/Redis strings).
 - **Consequences**: Both Docker/PostgreSQL (`apps/api`) and zero-server Cloudflare Workers + D1 (`apps/worker`) deployments share one `@notebook/shared` + `@notebook/web` codebase.
 
+## ADR-021 Client-side Disguise Gate state machine, runtime `/api/config`, HTML `no-cache` headers, and `GATE_MODE=off` rollback
+
+- **Status**: proposed (pending human approval after STEP 2a/2b)
+- **Date**: 2026-12-16
+- **Context**: Section 15 ([docs/gate-spec.md](docs/gate-spec.md)) adds a fake-`404` Disguise Gate with hidden code entry reusing `PathNormalizer`, runtime configurability (`GATE_MODE`, `GATE_DEEPLINK`, `GATE_RELOCK_MINUTES`) across both `apps/api` and `apps/worker`, zero pad leaks while gated, no browser Back-button return to `404`, and `no-cache` root HTML delivery. _(Numbered `ADR-021` rather than `ADR-009` because `ADR-001`–`ADR-020` already exist in this file.)_
+- **Decision**:
+  1. Model the gate as a pure reducer (`useGateState` over `gate-state.ts`) supporting `notfound` -> `entry` -> `replaceState` pad navigation using `@notebook/shared`'s `normalizePath`, keeping `<title>404 Not Found</title>` in `index.html` and withholding `<PadEditor>` mount and `/api/pads/*` fetches until unlocked.
+  2. Deliver runtime gate settings via identical read-only `GET /api/config` endpoints (`200`, `Cache-Control: no-store`) in `apps/api` and `apps/worker` rather than inline `<script>` injection so zero-inline CSP (`script-src 'self'`) stays intact.
+  3. Serve root/SPA `index.html` with `Cache-Control: no-cache` in both runtimes while keeping `/assets/*` immutable caching, write strictly `sessionStorage.setItem('passed', '1')` in `first-visit`/`root-only` (nothing in `strict`), and track visibility relock via `visibilitychange` + injectable `Clock`.
+- **Alternatives considered**: Inline `<script>` config injection into `index.html` (violates strict CSP without nonce/hash generation on every HTML response); build-time Vite `VITE_*` variables (forbidden by §15.8 because toggling requires rebuild instead of config/variable change).
+- **Consequences**: Instant runtime toggling and rollback via `GATE_MODE=off`, identical behavior across Docker/Node and Cloudflare Workers, zero DB/API breaking changes, and full unit + Playwright/axe testability.
+
 ---
 
 ## Iteration Log

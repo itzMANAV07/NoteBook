@@ -167,3 +167,7 @@ Every file starts with: source URL, retrieval date, version, verified (yes or no
 - **M5 Hardening (Day 7)**: Redis rate limiter (strict on POST and ZIP), 512 KB cap at proxy and app, noindex and `robots.txt`, nosniff and `text/plain` on raw, CSP, abuse report endpoint, TTL pruning job, security test suite, Semgrep clean.
 - **M6 Deploy and scale (Days 8 to 10)**: Dockerfile, compose, CI/CD, staging, smoke tests, Cloudflare in front, Redis write coalescing (flush every 3 to 5 s and on disconnect), monitoring, runbook, rollback rehearsal. Production only with my approval.
 - **M7 Stretch (after launch)**: Yjs over WebSocket with Redis pub/sub and `yjs_state` column; Private Link mode with AES-GCM key in the URL fragment (server never sees the key); optional password lock; live presence count.
+
+## 15. Disguise Gate
+
+- **Full Specification (Sections 15.1–15.8)**: See [docs/gate-spec.md](docs/gate-spec.md) for the complete fake-`404` Disguise Gate state machine, visual/WCAG 2.2 AA spec, runtime settings (`GATE_MODE`, `GATE_DEEPLINK`, `GATE_RELOCK_MINUTES`), verification matrix, and staged deployment/rollback plan.
