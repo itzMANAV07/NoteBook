@@ -10,3 +10,4 @@ pmOnFail: ignore
 
 allowBuilds:
   esbuild: true
+  workerd: true

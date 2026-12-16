@@ -1,0 +1,52 @@
+name: Deploy Cloudflare Worker
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/web/**'
+      - 'apps/worker/**'
+      - 'packages/shared/**'
+      - '.github/workflows/deploy-cloudflare.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-worker:
+    name: Build & Deploy NoteBook Worker + D1 + Assets
+    runs-on: ubuntu-latest
+    # Runs only when repository secret CLOUDFLARE_API_TOKEN is configured and manually/explicitly authorized.
+    if: ${{ vars.CLOUDFLARE_DEPLOY_ENABLED == 'true' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared, web SPA, and Worker bundle
+        run: >
+          pnpm --filter @notebook/shared build
+          && pnpm --filter @notebook/web build
+          && pnpm --filter @notebook/worker build
+
+      - name: Apply D1 schema and deploy Worker + Static Assets via cf
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '445c5957b251ca87e13dd54bad52ff8f' }}
+        run: |
+          pnpm --filter @notebook/worker exec cf deploy --prebuilt --force
+
+      - name: Run smoke test against live workers.dev deployment
+        run: node scripts/smoke-test.mjs --base-url "${{ vars.CLOUDFLARE_WORKER_URL || 'https://notebook.myself-manav24.workers.dev' }}"

@@ -5,22 +5,26 @@
 ## Project Snapshot
 
 - **What it is**: Loginless, auto-saving public notepad clone of Dontpad (`NoteBook`), where normalized URL paths act as primary key, virtual folder hierarchy, and shareable link.
-- **Stack**: TypeScript (strict), Vite 8 + React 19 + `<textarea>` (`PadEditor`) + `PollingSync` (`apps/web`), Node + Fastify 5 + `@fastify/static` + `pg` 8 + `ioredis` 6 + `archiver` 8 (`apps/api`), shared Zod 4/normalizer (`packages/shared`), PostgreSQL 17 (`pads` PK + `parent_path` + `text_pattern_ops`, `abuse_reports`), Redis 7 (`RateLimiter` + `CoalescingPadRepository`), pnpm 12 workspaces, Vitest 5, Playwright 1.66 + `@axe-core/playwright`, multi-stage Docker + `nginx:1.30-alpine`.
-- **Hosting target**: Multi-stage Docker + `docker-compose.prod.yml` (`nginx:1.30-alpine` proxy, `migrate`, `api`, `postgres:17-alpine`, `redis:7.4-alpine`) behind Cloudflare (`docs/CLOUDFLARE.md`); live production deploy remains gated behind manual approval (`.github/workflows/deploy.yml`).
+- **Stack**: TypeScript (strict), Vite 8 + React 19 + `<textarea>` (`PadEditor`) + `PollingSync` (`apps/web`), Node + Fastify 5 + `@fastify/static` + `pg` 8 + `ioredis` 6 + `archiver` 8 (`apps/api`), Cloudflare Workers + Static Assets + D1 (`apps/worker`, `cf@1.1.0`, `fflate`), shared Zod 4/normalizer (`packages/shared`), PostgreSQL 17, Redis 7, pnpm 12 workspaces, Vitest 5, Playwright 1.66 + `@axe-core/playwright`, multi-stage Docker + `nginx:1.30-alpine`.
+- **Hosting targets**:
+  - Docker + `docker-compose.prod.yml` (`nginx:1.30-alpine`, `migrate`, `api`, `postgres:17-alpine`, `redis:7.4-alpine`).
+  - Cloudflare Workers + Static Assets + D1 (`apps/worker`): live D1 database `notebook-db` (`f390adeb-3b8f-4112-877d-67e4de6914f7`) provisioned & migrated on account `445c5957b251ca87e13dd54bad52ff8f` (`myself-manav.workers.dev`); `cf deploy --prebuilt --dry-run` verified (`awaiting cf auth login` or `CLOUDFLARE_API_TOKEN` for live upload).
 
 ## Current State
 
-- **Completed milestones**: **M0–M6** (Core MVP + Scale/Deploy: Foundation, Router & Editor Shell, PostgreSQL & REST, Polling Sync & Autosave, Subpages/Raw/ZIP, Hardening & Abuse Controls, Redis Write Coalescing, Observability & Container/CI/CD Delivery).
+- **Completed milestones**: **M0–M6** plus **`@notebook/worker`** Cloudflare D1/Assets adapter ready for final authenticated `cf deploy`.
 - **Local preview**: Running rebuilt M6 build on `http://127.0.0.1:3000` (with `CoalescingPadRepository` + `InMemoryWriteBufferStore` + `MetricsRegistry`, outside sandbox, verified via `scripts/smoke-test.mjs` and `/api/metrics`).
 - **Remaining / Stretch**:
+  - Live Cloudflare Worker upload requires local `pnpm --filter @notebook/worker exec cf auth login` (interactive browser OAuth) or `CLOUDFLARE_API_TOKEN`.
   - `M7 Stretch` (`Yjs` CRDT WebSocket sync & client-side `#key` WebCrypto AES-256-GCM encryption) intentionally deferred outside M0–M6 scope.
   - Real PostgreSQL + Redis integration tests, Semgrep (`g2-semgrep`), `gitleaks`, and Docker/Trivy `g6-docker-and-trivy` execute in GitHub Actions (Docker, `psql`, `semgrep`, and `gitleaks` are absent locally on Windows).
 
 ## Working Commands
 
-- `pnpm --offline -r test:coverage` — verified green (`@notebook/shared` `18/18` @ `98.33%` lines, `@notebook/web` `28/28` @ `96.56%` lines, `@notebook/api` `39/39` @ `93.50%` lines / `RateLimiter` `95.45%` / `CoalescingPadRepository` `92.07%` / `MetricsRegistry` `100%`).
-- `pnpm --offline format:check` & `pnpm --offline lint` & `pnpm --offline typecheck` — verified green (`0` errors, `0` warnings across workspaces + `e2e/` + `scripts/`).
-- `pnpm --offline -r build && pnpm --offline check:bundle` — verified green (`99,045 B` gzipped JS vs `122,880 B` G5 cap).
+- `pnpm --offline -r test:coverage` — verified green across all 4 workspaces (`@notebook/shared` `18/18` @ `98.33%` lines, `@notebook/web` `28/28` @ `96.56%` lines, `@notebook/api` `39/39` @ `93.50%` lines, `@notebook/worker` `7/7` @ `95.11%` lines / `87.90%` branches).
+- `pnpm --offline format:check` & `pnpm --offline lint` & `pnpm --offline typecheck` — verified green (`0` errors, `0` warnings across all workspaces + `e2e/` + `scripts/`).
+- `pnpm --offline -r build && pnpm --offline check:bundle` — verified green (`99,045 B` gzipped JS vs `122,880 B` G5 cap; Worker Build Output `v1` `468.46 KiB` / `101.26 KiB` gzipped).
+- `pnpm --offline --filter @notebook/worker exec cf deploy --prebuilt --dry-run` — verified green (`env.DB (notebook-db)` + `env.ASSETS`).
 - `pnpm --offline e2e` — verified green (`8/8` Chromium E2E + `@axe-core/playwright` WCAG 2.2 AA tests via `e2e/global-setup.ts`).
 - `node scripts/smoke-test.mjs --base-url http://127.0.0.1:3000` — verified green against local preview (`GET /api/health`, `/robots.txt`, `/` SPA, save/read pad, `/raw/*.txt`, `/export/*.zip`, delete pad, security headers).
 - `pnpm audit --audit-level=high` — exits `0` (`0` high/critical; `2` upstream moderate advisories).

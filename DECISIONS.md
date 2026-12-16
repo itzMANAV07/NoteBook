@@ -181,6 +181,15 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
 - **Alternatives considered**: Auto-deploying `main` directly to production without manual gate (prohibited by `PLAN.md` §13 & `WORKFLOWS.md` §4); running migrations lazily inside request handlers.
 - **Consequences**: Verifiable immutable image artifacts, backward-compatible `001`/`002` migrations supporting n/n-1 image rollbacks (`docs/RUNBOOK.md`), and full release-checklist traceability.
 
+## ADR-020 Native Cloudflare Workers + Static Assets + D1 adapter (`@notebook/worker`)
+
+- **Status**: accepted
+- **Date**: 2026-12-16
+- **Context**: Following user approval to deploy natively on Cloudflare (`myself-manav` `workers.dev` account with `0` external VPS/Docker hosts or custom domains), NoteBook's Fastify/PostgreSQL/Redis server cannot run in-process `CoalescingPadRepository` timers inside stateless Workers.
+- **Decision**: Keep `apps/api` intact for container/Postgres/Redis deployments while adding a sibling `@notebook/worker` workspace (`apps/worker/`) adhering strictly to NoteBook's DIP contracts (`PadRepository`, `AbuseReportRepository`, `RateLimitStore`): `D1PadRepository` (range-query subtree lookup `[prefix/, prefix0)` avoiding SQLite `LIKE` wildcards, optimistic `409` concurrency, empty deletion), atomic `D1RateLimitStore`, WebCrypto `D1AbuseReportRepository`, Zip-Slip-safe `fflate` `.zip` archives, bounded streaming request parsing, Workers Static Assets SPA routing (`run_worker_first: true`), and `cf@1.1.0` programmatic `cloudflare.config.ts` (`Build Output v1`).
+- **Alternatives considered**: Rewriting `apps/api` to Cloudflare Workers-only (would break M2–M6 PostgreSQL/Redis integration contracts); Cloudflare Containers (requires local Docker engine and external Postgres/Redis strings).
+- **Consequences**: Both Docker/PostgreSQL (`apps/api`) and zero-server Cloudflare Workers + D1 (`apps/worker`) deployments share one `@notebook/shared` + `@notebook/web` codebase.
+
 ---
 
 ## Iteration Log
@@ -254,3 +263,11 @@ Format per ADR: `ADR-NNN Title` — Status (`proposed`, `accepted`, `superseded`
   2. ESLint `no-undef` flagged global `fetch` inside plain ESM `scripts/smoke-test.mjs` until `/* global fetch */` was declared.
   3. Rebuilt live local preview (`local-preview-server.mjs`) wraps `CoalescingPadRepository` + `InMemoryWriteBufferStore` + `MetricsRegistry`, confirmed live via `scripts/smoke-test.mjs` and `/api/metrics`.
 - **What changed**: Completed M6 across all workspaces with `85/85` unit tests (`98.33%` shared, `96.56%` web, `93.50%` api lines), `8/8` Playwright E2E/axe tests, `99,045 B` gzipped JS (`<= 122,880 B`), clean `pnpm audit --audit-level=high`, and updated `docs/handoffs/m6-qa-report.md` and `MEMORY.md`.
+
+### 2026-12-16 — Cloudflare Workers + Static Assets + D1 Adapter (`@notebook/worker`)
+
+- **What was tried**: Connected user-installed Cloudflare plugin MCP (`myself.manav24@gmail.com`, account `445c5957b251ca87e13dd54bad52ff8f`, `workers.dev` subdomain `myself-manav`), provisioned live D1 database `notebook-db` (`f390adeb-3b8f-4112-877d-67e4de6914f7`) and applied `apps/worker/migrations/0001_init.sql` schema (`pads`, `abuse_reports`, `rate_limits`), audited and pinned `cf@1.1.0` + `esbuild@0.28.2` + `fflate@0.8.3` (`allowBuilds: { esbuild: true, workerd: true }`), built `@notebook/worker` (`cloudflare.config.ts`, `D1PadRepository`, `D1RateLimitStore`, `D1AbuseReportRepository`, `fflate` Zip-Slip-safe export, bounded request reader, Workers Static Assets Build Output `v1` generator, `.github/workflows/deploy-cloudflare.yml`), and verified `cf deploy --prebuilt --dry-run`.
+- **What failed / surprised**:
+  1. `cf build` delegates bundling to `@cloudflare/vite-plugin` or `wrangler`, whereas emitting Build Output Specification `v1` (`config.json` + `worker.config.json` + `bundle/worker.js` + `assets/`) directly in `bundle-worker.mjs` passes `cf deploy --prebuilt --dry-run` (`468.46 KiB` / `101.26 KiB` gzipped) with zero extra framework plugins.
+  2. Cloudflare MCP `execute` restricts outbound `fetch` strictly to `api.cloudflare.com`, while `cf auth whoami` confirmed local `cf` CLI is not yet interactively signed in (and `CLOUDFLARE_API_TOKEN` is unset), blocking final remote `cf deploy --prebuilt` upload until user authentication completes.
+- **What changed**: Added `ADR-020`, `apps/worker`, `.github/workflows/deploy-cloudflare.yml`, updated `docs/CLOUDFLARE.md`, `docs/SKILLS_MCP_AUDIT.md`, and `MEMORY.md`.

@@ -38,3 +38,22 @@ Because URLs are mutable collaborative pads and the SPA falls back on arbitrary 
 - **Request Size Cap**: Align Cloudflare's max request body policy (`>= 528 KB`) with `deploy/nginx/notebook.conf` (`client_max_body_size 528k;`) and Fastify (`bodyLimit = 524,288 B` + `16 KB` envelope), blocking multi-megabyte spam floods at the edge before origin bandwidth is consumed.
 - **Managed WAF Rulesets**: Enable Cloudflare Managed Ruleset + OWASP Core Ruleset (monitor in log mode first if users store code/Markdown snippets inside pads so legitimate `POST /api/pads/*` text edits containing HTML/SQL examples are not falsely blocked).
 - **Edge Rate Limiting (Defense-in-Depth)**: Configure coarse Cloudflare rate limits (e.g., `/export/*` burst throttling) to reinforce NoteBook's Redis-backed `RateLimiter`.
+
+---
+
+## 5. Serverless Deployment: Cloudflare Workers + Static Assets + D1
+
+NoteBook also ships a dedicated zero-server Cloudflare Worker adapter (`@notebook/worker`) in `apps/worker/` using Cloudflare **Workers Static Assets** + **D1 (SQLite)** (`notebook-db`, UUID `f390adeb-3b8f-4112-877d-67e4de6914f7`) + `fflate` ZIP archiving while preserving `@notebook/shared` validation, optimistic concurrency, Zip-Slip checks, and strict security headers:
+
+1. **Authenticate `cf` CLI once** (or configure `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_DEPLOY_ENABLED=true` in GitHub Actions for `.github/workflows/deploy-cloudflare.yml`):
+   ```sh
+   pnpm --filter @notebook/worker exec cf auth login
+   ```
+2. **Build & Deploy Worker + Static Assets**:
+   ```sh
+   pnpm --filter @notebook/worker deploy
+   ```
+3. **Verify Live Deployment**:
+   ```sh
+   node scripts/smoke-test.mjs --base-url https://notebook.myself-manav24.workers.dev
+   ```

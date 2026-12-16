@@ -1,0 +1,23 @@
+{
+  "name": "@notebook/worker",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/bundle-worker.mjs",
+    "deploy": "pnpm --filter @notebook/web build && pnpm build && cf deploy --prebuilt",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "test:unit": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@notebook/shared": "workspace:*",
+    "fflate": "0.8.3"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "5.1.2",
+    "cf": "1.1.0",
+    "esbuild": "0.28.2",
+    "vitest": "5.1.2"
+  }
+}

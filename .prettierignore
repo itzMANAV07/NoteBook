@@ -4,5 +4,6 @@ build
 coverage
 playwright-report
 test-results
+.cloudflare
 pnpm-lock.yaml
 .git
