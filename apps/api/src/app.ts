@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, {
   type FastifyError,
@@ -11,6 +11,7 @@ import type {
   AbuseReportRepository,
   Clock,
   PadRepository,
+  RuntimeGateConfig,
 } from '@notebook/shared';
 import { InMemoryRateLimitStore } from './rate-limit/in-memory-rate-limit-store.js';
 import { registerAbuseRoutes } from './routes/abuse-routes.js';
@@ -33,6 +34,7 @@ export interface BuildAppOptions {
   readonly abuseIpSalt?: string | undefined;
   readonly trustProxy?: boolean | undefined;
   readonly enableHsts?: boolean | undefined;
+  readonly gateConfig?: RuntimeGateConfig | undefined;
   readonly webDistDir?: string | undefined;
   readonly logger?: FastifyServerOptions['logger'] | undefined;
 }
@@ -97,6 +99,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       void reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
 
+    const contentType = reply.getHeader('content-type');
+    if (typeof contentType === 'string' && contentType.includes('text/html')) {
+      void reply.header('Cache-Control', 'no-cache');
+    }
+
     done(null, payload);
   });
 
@@ -150,6 +157,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     readinessCheck: options.readinessCheck,
     metrics,
     metricsToken: options.metricsToken,
+    gateConfig: options.gateConfig,
   });
   registerPadRoutes(app, padService, rateLimiter, metrics);
   registerExportRoutes(app, exportService, rateLimiter, metrics);
@@ -167,6 +175,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       prefix: '/',
       wildcard: false,
       dotfiles: 'ignore',
+      cacheControl: false,
+      setHeaders(staticReply, filePath) {
+        if (filePath.endsWith('.html')) {
+          void staticReply.header('Cache-Control', 'no-cache');
+        } else if (filePath.includes(`${sep}assets${sep}`) || filePath.includes('/assets/')) {
+          void staticReply.header('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
     });
   }
 

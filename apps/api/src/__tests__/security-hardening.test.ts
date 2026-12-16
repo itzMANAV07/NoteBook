@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Clock, PadReadResult, PadRepository, PadSaveResult } from '@notebook/shared';
 import { buildApp } from '../app.js';
@@ -137,5 +138,49 @@ describe('OWASP Security Hardening Suite (M5 / Gate G2)', () => {
     expect(nginxConf).toContain('client_max_body_size 528k;');
     expect(nginxConf).toContain('Strict-Transport-Security');
     expect(nginxConf).toContain('limit_req_zone');
+  });
+
+  it('serves root/SPA HTML with no-cache and hashed assets with immutable cache', async () => {
+    const webDir = mkdtempSync(join(tmpdir(), 'notebook-web-cache-'));
+    try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- writing ephemeral test assets under os.tmpdir()
+      mkdirSync(join(webDir, 'assets'), { recursive: true });
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- writing ephemeral test HTML under os.tmpdir()
+      writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>404 Not Found</title>');
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- writing ephemeral test JS asset under os.tmpdir()
+      writeFileSync(join(webDir, 'assets/app-123.js'), 'console.log(1);');
+
+      const app = await buildApp({
+        padRepo: createTestRepo(),
+        webDistDir: webDir,
+        gateConfig: { gateMode: 'strict', gateDeeplink: 'pass', gateRelockMinutes: 5 },
+      });
+
+      const rootRes = await app.inject({ method: 'GET', url: '/' });
+      expect(rootRes.statusCode).toBe(200);
+      expect(rootRes.headers['cache-control']).toBe('no-cache');
+      expect(rootRes.headers['x-robots-tag']).toBe('noindex, nofollow');
+
+      const spaRes = await app.inject({ method: 'GET', url: '/some-pad' });
+      expect(spaRes.statusCode).toBe(200);
+      expect(spaRes.headers['cache-control']).toBe('no-cache');
+
+      const assetRes = await app.inject({ method: 'GET', url: '/assets/app-123.js' });
+      expect(assetRes.statusCode).toBe(200);
+      expect(assetRes.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+
+      const cfgRes = await app.inject({ method: 'GET', url: '/api/config' });
+      expect(cfgRes.statusCode).toBe(200);
+      expect(cfgRes.headers['cache-control']).toBe('no-store');
+      expect(cfgRes.json()).toEqual({
+        gateMode: 'strict',
+        gateDeeplink: 'pass',
+        gateRelockMinutes: 5,
+      });
+
+      await app.close();
+    } finally {
+      rmSync(webDir, { recursive: true, force: true });
+    }
   });
 });

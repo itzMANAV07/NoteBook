@@ -77,6 +77,11 @@ async function main(): Promise<void> {
       abuseIpSalt: config.abuseIpSalt,
       trustProxy: config.trustProxy,
       enableHsts: config.nodeEnv === 'production',
+      gateConfig: {
+        gateMode: config.gateMode,
+        gateDeeplink: config.gateDeeplink,
+        gateRelockMinutes: config.gateRelockMinutes,
+      },
       webDistDir: config.webDistDir,
       logger: {
         level: config.logLevel,

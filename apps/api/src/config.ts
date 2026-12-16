@@ -1,6 +1,12 @@
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { z } from 'zod';
+import {
+  GateDeeplinkSchema,
+  GateModeSchema,
+  type GateDeeplink,
+  type GateMode,
+} from '@notebook/shared';
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -33,6 +39,19 @@ const EnvSchema = z.object({
     .optional()
     .transform((value) => (value === undefined || value === '' ? undefined : value)),
   ABUSE_CONTACT_EMAIL: z.string().trim().min(1).default('abuse@example.invalid'),
+  GATE_MODE: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? 'first-visit' : value))
+    .pipe(GateModeSchema),
+  GATE_DEEPLINK: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? 'ask' : value))
+    .pipe(GateDeeplinkSchema),
+  GATE_RELOCK_MINUTES: z.coerce.number().int().min(0).max(1440).default(0),
   WEB_DIST_DIR: z.string().optional(),
 });
 
@@ -50,6 +69,9 @@ export interface ApiConfig {
   readonly padTtlDays: number;
   readonly abuseIpSalt: string | undefined;
   readonly abuseContactEmail: string;
+  readonly gateMode: GateMode;
+  readonly gateDeeplink: GateDeeplink;
+  readonly gateRelockMinutes: number;
   readonly webDistDir: string;
 }
 
@@ -74,6 +96,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     padTtlDays: parsed.data.PAD_TTL_DAYS,
     abuseIpSalt: parsed.data.ABUSE_IP_SALT,
     abuseContactEmail: parsed.data.ABUSE_CONTACT_EMAIL,
+    gateMode: parsed.data.GATE_MODE,
+    gateDeeplink: parsed.data.GATE_DEEPLINK,
+    gateRelockMinutes: parsed.data.GATE_RELOCK_MINUTES,
     webDistDir: parsed.data.WEB_DIST_DIR ?? resolve(import.meta.dirname, '../../web/dist'),
   };
 }

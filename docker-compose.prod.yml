@@ -73,6 +73,9 @@ services:
       PAD_TTL_DAYS: ${PAD_TTL_DAYS:-90}
       ABUSE_IP_SALT: ${ABUSE_IP_SALT:-}
       ABUSE_CONTACT_EMAIL: ${ABUSE_CONTACT_EMAIL:-abuse@example.invalid}
+      GATE_MODE: ${GATE_MODE:-off}
+      GATE_DEEPLINK: ${GATE_DEEPLINK:-ask}
+      GATE_RELOCK_MINUTES: ${GATE_RELOCK_MINUTES:-0}
       WEB_DIST_DIR: /app/apps/web/dist
     expose:
       - '3000'

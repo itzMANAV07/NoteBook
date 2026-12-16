@@ -80,8 +80,38 @@ describe('Cloudflare Worker handleWorkerRequest', () => {
     );
     expect(spa.status).toBe(200);
     expect(spa.headers.get('content-type')).toContain('text/html');
-    expect(spa.headers.get('cache-control')).toBe('no-store');
+    expect(spa.headers.get('cache-control')).toBe('no-cache');
     expect(spa.headers.get('content-security-policy')).toContain("script-src 'self'");
+
+    const defaultCfgRes = await handleWorkerRequest(
+      new Request('https://notebook.example.workers.dev/api/config'),
+      env,
+      clock,
+    );
+    expect(defaultCfgRes.status).toBe(200);
+    expect(defaultCfgRes.headers.get('cache-control')).toBe('no-store');
+    expect(await defaultCfgRes.json()).toEqual({
+      gateMode: 'first-visit',
+      gateDeeplink: 'ask',
+      gateRelockMinutes: 0,
+    });
+
+    const customCfgRes = await handleWorkerRequest(
+      new Request('https://notebook.example.workers.dev/api/config'),
+      {
+        ...env,
+        GATE_MODE: 'off',
+        GATE_DEEPLINK: 'pass',
+        GATE_RELOCK_MINUTES: '10',
+      },
+      clock,
+    );
+    expect(customCfgRes.status).toBe(200);
+    expect(await customCfgRes.json()).toEqual({
+      gateMode: 'off',
+      gateDeeplink: 'pass',
+      gateRelockMinutes: 10,
+    });
 
     const hashedAsset = await handleWorkerRequest(
       new Request('https://notebook.example.workers.dev/assets/index-abc.js'),

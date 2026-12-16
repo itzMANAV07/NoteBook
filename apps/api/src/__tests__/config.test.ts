@@ -12,6 +12,9 @@ describe('loadConfig', () => {
     expect(config.logLevel).toBe('info');
     expect(config.databaseUrl).toBe('postgresql://user:pass@127.0.0.1:5432/notebook_dev');
     expect(config.webDistDir).toContain('dist');
+    expect(config.gateMode).toBe('first-visit');
+    expect(config.gateDeeplink).toBe('ask');
+    expect(config.gateRelockMinutes).toBe(0);
 
     const custom = loadConfig({
       NODE_ENV: 'production',
@@ -27,6 +30,9 @@ describe('loadConfig', () => {
       PAD_TTL_DAYS: '30',
       ABUSE_CONTACT_EMAIL: 'security@notebook.example',
       ABUSE_IP_SALT: 'custom-salt',
+      GATE_MODE: 'strict',
+      GATE_DEEPLINK: 'pass',
+      GATE_RELOCK_MINUTES: '15',
       WEB_DIST_DIR: '/app/web/dist',
     });
     expect(custom).toEqual({
@@ -43,13 +49,19 @@ describe('loadConfig', () => {
       padTtlDays: 30,
       abuseContactEmail: 'security@notebook.example',
       abuseIpSalt: 'custom-salt',
+      gateMode: 'strict',
+      gateDeeplink: 'pass',
+      gateRelockMinutes: 15,
       webDistDir: '/app/web/dist',
     });
   });
 
-  it('throws clear error when DATABASE_URL is missing or PORT is invalid', () => {
+  it('throws clear error when DATABASE_URL is missing or PORT/GATE_* are invalid', () => {
     expect(() => loadConfig({})).toThrow(/Invalid API environment configuration/i);
     expect(() => loadConfig({ DATABASE_URL: 'pg://ok', PORT: '99999' })).toThrow(
+      /Invalid API environment configuration/i,
+    );
+    expect(() => loadConfig({ DATABASE_URL: 'pg://ok', GATE_MODE: 'bogus' })).toThrow(
       /Invalid API environment configuration/i,
     );
   });

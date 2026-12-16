@@ -6,6 +6,7 @@ import {
   SavePadBodySchema,
   getUtf8ByteLength,
   normalizePath,
+  parseRuntimeGateConfig,
   type Clock,
   type RateLimitStore,
 } from '@notebook/shared';
@@ -216,6 +217,15 @@ export async function handleWorkerRequest(
       return new Response('User-agent: *\nDisallow: /\n', { status: 200, headers });
     }
 
+    if (pathname === '/api/config' && method === 'GET') {
+      const gateConfig = parseRuntimeGateConfig({
+        GATE_MODE: env.GATE_MODE,
+        GATE_DEEPLINK: env.GATE_DEEPLINK,
+        GATE_RELOCK_MINUTES: env.GATE_RELOCK_MINUTES,
+      });
+      return jsonResponse(200, gateConfig);
+    }
+
     if (pathname === '/api/health' && method === 'GET') {
       try {
         await env.DB.prepare('SELECT 1 AS ok').first();
@@ -409,7 +419,7 @@ export async function handleWorkerRequest(
     const assetResponse = await env.ASSETS.fetch(request);
     const clonedHeaders = new Headers(assetResponse.headers);
     const isHtml = (clonedHeaders.get('content-type') ?? '').includes('text/html');
-    applySecurityHeaders(clonedHeaders, isHtml ? { cacheControl: 'no-store' } : {});
+    applySecurityHeaders(clonedHeaders, isHtml ? { cacheControl: 'no-cache' } : {});
     return new Response(assetResponse.body, {
       status: assetResponse.status,
       statusText: assetResponse.statusText,
